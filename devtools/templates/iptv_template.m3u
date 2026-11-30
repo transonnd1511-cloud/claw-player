@@ -1,0 +1,9 @@
+#EXTM3U url-tvg="https://example.com/epg.xml"
+#EXTINF:-1 tvg-id="demo-news-hd" tvg-name="Demo News HD" tvg-logo="https://cdn.example.com/logos/news.png" group-title="News",Demo News HD
+#EXTVLCOPT:http-user-agent=ClawMedia/1.0
+#EXTVLCOPT:http-referrer=https://example.com/live
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+
+#EXTINF:-1 tvg-id="demo-sports-hd" tvg-name="Demo Sports HD" tvg-logo="https://cdn.example.com/logos/sports.png" group-title="Sports",Demo Sports HD
+#EXTVLCOPT:http-user-agent=ClawMedia/1.0
+https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8

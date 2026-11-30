@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clawmedia.dev/schemas/source_repo.schema.json",
+  "title": "Claw Media Source Repository Manifest",
+  "description": "Schema for external Claw Media source_repo.json repository manifests.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "repoId",
+    "repoName",
+    "plugins"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Manifest schema version. Must be 1."
+    },
+    "repoId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique identifier for this source repository."
+    },
+    "repoName": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Human-readable display name for this repository."
+    },
+    "author": {
+      "type": "string",
+      "description": "Optional repository author or maintainer."
+    },
+    "sourceUrl": {
+      "type": "string",
+      "format": "uri",
+      "description": "Optional canonical URL where this source_repo.json is hosted."
+    },
+    "plugins": {
+      "type": "array",
+      "description": "List of media plugins provided by this repository.",
+      "items": {
+        "$ref": "#/$defs/PluginManifest"
+      }
+    }
+  },
+  "$defs": {
+    "PluginManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "type",
+        "version",
+        "entryUrl"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Unique plugin identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Display name of the plugin."
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "movie",
+            "comic",
+            "novel",
+            "iptv"
+          ],
+          "description": "Media category handled by this plugin."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Semantic version string (e.g. 1.0.0)."
+        },
+        "iconUrl": {
+          "type": "string",
+          "description": "Optional icon image URL."
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "js",
+            "m3u",
+            "json"
+          ],
+          "default": "js",
+          "description": "Payload format. Defaults to 'js'. 'm3u' and 'json' are only valid for 'iptv' plugins."
+        },
+        "entryUrl": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Non-empty URL to the plugin entry script (.js) or IPTV playlist (.m3u/.json)."
+        },
+        "config": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": true,
+          "description": "Default key-value configuration injected as Claw.config."
+        }
+      },
+      "if": {
+        "required": [
+          "format"
+        ],
+        "properties": {
+          "format": {
+            "enum": [
+              "m3u",
+              "json"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "type": {
+            "const": "iptv"
+          }
+        }
+      }
+    }
+  }
+}
