@@ -1,0 +1,644 @@
+import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
+import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/features/reader/comic_reader_screen.dart';
+import 'package:claw_media/features/reader/novel_reader_screen.dart';
+import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
+import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
+import 'package:claw_media/shared/models/media_models.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Displays comic or novel metadata, favorite status, asc/desc chapter sort
+/// toggle, and D-pad focusable chapter list, resolving chapter content via
+/// [PluginRepository] and persisting reading history before opening
+/// [ComicReaderScreen] or [NovelReaderScreen].
+class MediaReaderDetailScreen extends ConsumerStatefulWidget {
+  const MediaReaderDetailScreen({
+    super.key,
+    required this.pluginId,
+    required this.itemId,
+    this.title,
+    this.posterUrl,
+    this.mediaType,
+  });
+
+  final String pluginId;
+  final String itemId;
+  final String? title;
+  final String? posterUrl;
+  final String? mediaType;
+
+  @override
+  ConsumerState<MediaReaderDetailScreen> createState() =>
+      _MediaReaderDetailScreenState();
+}
+
+class _MediaReaderDetailScreenState
+    extends ConsumerState<MediaReaderDetailScreen> {
+  bool _isLoading = true;
+  Object? _error;
+  MediaDetail? _detail;
+
+  bool _isFavorite = false;
+  bool _isTogglingFavorite = false;
+  bool _sortDescending = false;
+  HistoryEntry? _historyEntry;
+  String? _resolvingChapterId;
+
+  String get _effectiveMediaType {
+    final explicit = widget.mediaType?.trim();
+    if (explicit != null && explicit.isNotEmpty) {
+      return explicit;
+    }
+    final fromHistory = _historyEntry?.type.trim();
+    if (fromHistory != null && fromHistory.isNotEmpty) {
+      return fromHistory;
+    }
+    return 'comic';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInitial();
+  }
+
+  Future<void> _loadInitial() async {
+    await Future.wait([
+      _loadDetail(),
+      _loadLocalMetadata(),
+    ]);
+  }
+
+  Future<void> _loadLocalMetadata() async {
+    final db = ref.read(appDatabaseProvider);
+    try {
+      final fav = await db.isFavorite(widget.pluginId, widget.itemId);
+      final entries = await db.getHistory();
+      HistoryEntry? history;
+      for (final entry in entries) {
+        if (entry.pluginId == widget.pluginId &&
+            entry.itemId == widget.itemId) {
+          history = entry;
+          break;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _isFavorite = fav;
+        _historyEntry = history;
+      });
+    } catch (_) {
+      // Ignore local metadata lookup errors so detail loading continues.
+    }
+  }
+
+  Future<void> _loadDetail() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+
+    try {
+      final detail = await ref
+          .read(pluginRepositoryProvider)
+          .getDetail(widget.pluginId, widget.itemId);
+      if (!mounted) return;
+      setState(() {
+        _detail = detail;
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error;
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _toggleFavorite() async {
+    if (_isTogglingFavorite) return;
+    final detail = _detail;
+    final effectiveTitle = detail?.title ?? widget.title ?? widget.itemId;
+    final effectivePoster = detail?.posterUrl ?? widget.posterUrl;
+
+    setState(() => _isTogglingFavorite = true);
+    try {
+      final nextState = await ref.read(appDatabaseProvider).toggleFavorite(
+            pluginId: widget.pluginId,
+            itemId: widget.itemId,
+            type: _effectiveMediaType,
+            title: effectiveTitle,
+            posterUrl: effectivePoster,
+          );
+      ref.invalidate(favoritesListProvider);
+      if (!mounted) return;
+      setState(() {
+        _isFavorite = nextState;
+        _isTogglingFavorite = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isTogglingFavorite = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update favorite: $error')),
+      );
+    }
+  }
+
+  Future<void> _openChapter(
+    Chapter chapter,
+    int canonicalIndex,
+    List<Chapter> canonicalChapters,
+  ) async {
+    if (_resolvingChapterId != null) return;
+    final detail = _detail;
+    if (detail == null) return;
+
+    setState(() => _resolvingChapterId = chapter.id);
+    try {
+      final content = await ref
+          .read(pluginRepositoryProvider)
+          .getChapter(widget.pluginId, chapter.id);
+      if (!mounted) return;
+
+      final resumeOffset =
+          _historyEntry?.lastEpisodeOrChapterId == chapter.id
+              ? _historyEntry!.positionSeconds
+              : 0;
+      final posterUrl = detail.posterUrl ?? widget.posterUrl;
+
+      await ref.read(appDatabaseProvider).upsertHistory(
+            pluginId: widget.pluginId,
+            itemId: widget.itemId,
+            type: content.type,
+            title: detail.title,
+            posterUrl: posterUrl,
+            lastEpisodeOrChapterId: chapter.id,
+            lastEpisodeOrChapterName: chapter.name,
+            positionSeconds: resumeOffset,
+          );
+      ref.invalidate(historyListProvider);
+      if (!mounted) return;
+
+      setState(() => _resolvingChapterId = null);
+
+      final router = GoRouter.maybeOf(context);
+      if (content.type == 'comic') {
+        final args = ComicReaderArgs(
+          pluginId: widget.pluginId,
+          itemId: widget.itemId,
+          itemTitle: detail.title,
+          posterUrl: posterUrl,
+          chapters: canonicalChapters,
+          initialChapterIndex: canonicalIndex,
+          initialContent: content,
+        );
+        if (router != null) {
+          await router.push('/reader/comic', extra: args);
+        } else {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ComicReaderScreen.fromArgs(args),
+            ),
+          );
+        }
+      } else {
+        final args = NovelReaderArgs(
+          pluginId: widget.pluginId,
+          itemId: widget.itemId,
+          itemTitle: detail.title,
+          posterUrl: posterUrl,
+          chapters: canonicalChapters,
+          initialChapterIndex: canonicalIndex,
+          initialContent: content,
+          initialScrollOffset: resumeOffset.toDouble(),
+        );
+        if (router != null) {
+          await router.push('/reader/novel', extra: args);
+        } else {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => NovelReaderScreen.fromArgs(args),
+            ),
+          );
+        }
+      }
+
+      if (mounted) {
+        await _loadLocalMetadata();
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _resolvingChapterId = null);
+      final message = error is PluginExecutionException
+          ? error.message
+          : error.toString();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to load chapter: $message')),
+      );
+    }
+  }
+
+  void _openPlayground() {
+    final router = GoRouter.maybeOf(context);
+    router?.push('/playground?pluginId=${Uri.encodeComponent(widget.pluginId)}');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appBarTitle = _detail?.title ?? widget.title ?? 'Reader Detail';
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          appBarTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+      body: _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_error != null) {
+      return _ReaderDetailErrorState(
+        error: _error!,
+        onRetry: _loadDetail,
+        onOpenPlayground: _openPlayground,
+      );
+    }
+
+    final detail = _detail;
+    if (detail == null) {
+      return const Center(child: Text('No detail data available.'));
+    }
+
+    final mode = DeviceLayout.resolve(context);
+    final isWide =
+        mode != DeviceLayoutMode.mobile ||
+        MediaQuery.sizeOf(context).width >= DeviceLayout.mobileBreakpoint;
+
+    final canonicalChapters = detail.chapters;
+    final displayedChapters = _sortDescending
+        ? canonicalChapters.reversed.toList()
+        : canonicalChapters;
+
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: _ReaderHeaderSection(
+              detail: detail,
+              fallbackPosterUrl: widget.posterUrl,
+              isWide: isWide,
+              isFavorite: _isFavorite,
+              isTogglingFavorite: _isTogglingFavorite,
+              onToggleFavorite: _toggleFavorite,
+              historyEntry: _historyEntry,
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Row(
+              children: [
+                Text(
+                  'Chapters (${canonicalChapters.length})',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const Spacer(),
+                OutlinedButton.icon(
+                  key: const Key('chapter-sort-toggle'),
+                  onPressed: canonicalChapters.length > 1
+                      ? () => setState(() => _sortDescending = !_sortDescending)
+                      : null,
+                  icon: const Icon(Icons.swap_vert, size: 18),
+                  label: Text(_sortDescending ? 'Desc' : 'Asc'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (displayedChapters.isEmpty)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No chapters available.'),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            sliver: SliverList.separated(
+              itemCount: displayedChapters.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final chapter = displayedChapters[index];
+                final canonicalIndex = _sortDescending
+                    ? canonicalChapters.length - 1 - index
+                    : index;
+                final isResolving = _resolvingChapterId == chapter.id;
+                final isLastRead =
+                    _historyEntry?.lastEpisodeOrChapterId == chapter.id;
+
+                return TvFocusCard(
+                  autofocus: index == 0,
+                  onTap: _resolvingChapterId != null
+                      ? null
+                      : () => _openChapter(
+                            chapter,
+                            canonicalIndex,
+                            canonicalChapters,
+                          ),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: isLastRead
+                          ? Theme.of(context).colorScheme.primaryContainer
+                          : Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        if (isResolving)
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        else
+                          Icon(
+                            isLastRead
+                                ? Icons.bookmark_added
+                                : Icons.menu_book_outlined,
+                            size: 18,
+                            color: isLastRead
+                                ? Theme.of(context)
+                                    .colorScheme
+                                    .onPrimaryContainer
+                                : Theme.of(context).colorScheme.primary,
+                          ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            chapter.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(
+                                  fontWeight: isLastRead
+                                      ? FontWeight.w600
+                                      : FontWeight.normal,
+                                  color: isLastRead
+                                      ? Theme.of(context)
+                                          .colorScheme
+                                          .onPrimaryContainer
+                                      : null,
+                                ),
+                          ),
+                        ),
+                        if (chapter.updatedAt != null &&
+                            chapter.updatedAt!.trim().isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            chapter.updatedAt!,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ReaderHeaderSection extends StatelessWidget {
+  const _ReaderHeaderSection({
+    required this.detail,
+    this.fallbackPosterUrl,
+    required this.isWide,
+    required this.isFavorite,
+    required this.isTogglingFavorite,
+    required this.onToggleFavorite,
+    this.historyEntry,
+  });
+
+  final MediaDetail detail;
+  final String? fallbackPosterUrl;
+  final bool isWide;
+  final bool isFavorite;
+  final bool isTogglingFavorite;
+  final VoidCallback onToggleFavorite;
+  final HistoryEntry? historyEntry;
+
+  @override
+  Widget build(BuildContext context) {
+    final posterUrl = detail.posterUrl ?? fallbackPosterUrl;
+    final posterWidget = SizedBox(
+      width: isWide ? 170 : 120,
+      height: isWide ? 250 : 175,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: posterUrl != null && posterUrl.trim().isNotEmpty
+            ? Image.network(
+                posterUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const _ReaderPosterPlaceholder(),
+              )
+            : const _ReaderPosterPlaceholder(),
+      ),
+    );
+
+    final metadata = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          detail.title,
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+        ),
+        if (detail.author != null && detail.author!.trim().isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            detail.author!,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilledButton.tonalIcon(
+              key: const Key('reader-favorite-button'),
+              onPressed: isTogglingFavorite ? null : onToggleFavorite,
+              icon: Icon(
+                isFavorite ? Icons.favorite : Icons.favorite_border,
+                color: isFavorite ? Theme.of(context).colorScheme.primary : null,
+              ),
+              label: Text(isFavorite ? 'Favorited' : 'Favorite'),
+            ),
+            if (historyEntry?.lastEpisodeOrChapterName != null &&
+                historyEntry!.lastEpisodeOrChapterName!.trim().isNotEmpty)
+              Chip(
+                avatar: const Icon(Icons.history, size: 16),
+                label: Text('Last: ${historyEntry!.lastEpisodeOrChapterName!}'),
+              ),
+          ],
+        ),
+        if (detail.tags.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final tag in detail.tags) Chip(label: Text(tag)),
+            ],
+          ),
+        ],
+        if (detail.description != null &&
+            detail.description!.trim().isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            detail.description!,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ],
+      ],
+    );
+
+    if (isWide) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          posterWidget,
+          const SizedBox(width: 20),
+          Expanded(child: metadata),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Center(child: posterWidget),
+        const SizedBox(height: 16),
+        metadata,
+      ],
+    );
+  }
+}
+
+class _ReaderPosterPlaceholder extends StatelessWidget {
+  const _ReaderPosterPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: Center(
+        child: Icon(
+          Icons.menu_book_outlined,
+          size: 40,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+class _ReaderDetailErrorState extends StatelessWidget {
+  const _ReaderDetailErrorState({
+    required this.error,
+    required this.onRetry,
+    required this.onOpenPlayground,
+  });
+
+  final Object error;
+  final VoidCallback onRetry;
+  final VoidCallback onOpenPlayground;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = error is PluginExecutionException
+        ? (error as PluginExecutionException).message
+        : error.toString();
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: 48,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Failed to load reader details',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                maxLines: 5,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: onRetry,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Retry'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: onOpenPlayground,
+                    icon: const Icon(Icons.terminal),
+                    label: const Text('Open in Playground'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

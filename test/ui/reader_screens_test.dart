@@ -1,0 +1,429 @@
+import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/app/router.dart';
+import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
+import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/features/reader/comic_reader_screen.dart';
+import 'package:claw_media/features/reader/media_reader_detail_screen.dart';
+import 'package:claw_media/features/reader/novel_reader_screen.dart';
+import 'package:claw_media/shared/models/media_models.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _FakePluginRepository implements PluginRepository {
+  Future<MediaDetail> Function(String pluginId, String id)? onGetDetail;
+  Future<ChapterContent> Function(String pluginId, String chapterId)?
+      onGetChapter;
+
+  @override
+  Future<MediaDetail> getDetail(String pluginId, String id) {
+    if (onGetDetail != null) {
+      return onGetDetail!(pluginId, id);
+    }
+    throw UnimplementedError('getDetail not stubbed');
+  }
+
+  @override
+  Future<ChapterContent> getChapter(String pluginId, String chapterId) {
+    if (onGetChapter != null) {
+      return onGetChapter!(pluginId, chapterId);
+    }
+    throw UnimplementedError('getChapter not stubbed');
+  }
+
+  @override
+  Future<List<IptvChannel>> getChannels(String pluginId) {
+    throw UnimplementedError('getChannels not stubbed');
+  }
+
+  @override
+  Future<PagedMediaResult> getHome(String pluginId, {int page = 1}) {
+    throw UnimplementedError('getHome not stubbed');
+  }
+
+  @override
+  Future<StreamResult> getStream(String pluginId, String episodeId) {
+    throw UnimplementedError('getStream not stubbed');
+  }
+
+  @override
+  Future<PagedMediaResult> search(
+    String pluginId,
+    String query, {
+    int page = 1,
+  }) {
+    throw UnimplementedError('search not stubbed');
+  }
+}
+
+void main() {
+  late AppDatabase db;
+  late _FakePluginRepository fakeRepo;
+
+  setUp(() {
+    db = AppDatabase(NativeDatabase.memory());
+    fakeRepo = _FakePluginRepository();
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  Widget buildScope(Widget child) {
+    return ProviderScope(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        pluginRepositoryProvider.overrideWithValue(fakeRepo),
+      ],
+      child: MaterialApp(home: child),
+    );
+  }
+
+  group('MediaReaderDetailScreen', () {
+    testWidgets(
+      'renders chapters, toggles sort & favorite, and opens ComicReaderScreen',
+      (tester) async {
+        fakeRepo.onGetDetail = (pluginId, itemId) async {
+          expect(pluginId, 'comic-plugin');
+          expect(itemId, 'comic-1');
+          return const MediaDetail(
+            id: 'comic-1',
+            title: 'Skyward Blade',
+            author: 'A. Creator',
+            description: 'Martial arts across floating islands.',
+            tags: ['Action', 'Fantasy'],
+            chapters: [
+              Chapter(id: 'ch-1', name: 'Chapter 1', updatedAt: '2026-01-01'),
+              Chapter(id: 'ch-2', name: 'Chapter 2', updatedAt: '2026-01-02'),
+            ],
+          );
+        };
+        fakeRepo.onGetChapter = (pluginId, chapterId) async {
+          expect(pluginId, 'comic-plugin');
+          expect(chapterId, 'ch-1');
+          return const ChapterContent(
+            type: 'comic',
+            images: [
+              ComicImage(url: 'https://img.example.com/1.jpg'),
+              ComicImage(url: 'https://img.example.com/2.jpg'),
+            ],
+          );
+        };
+
+        await tester.pumpWidget(
+          buildScope(
+            const MediaReaderDetailScreen(
+              pluginId: 'comic-plugin',
+              itemId: 'comic-1',
+              title: 'Skyward Blade',
+              mediaType: 'comic',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Skyward Blade'), findsWidgets);
+        expect(find.text('A. Creator'), findsOneWidget);
+        expect(
+          find.text('Martial arts across floating islands.'),
+          findsOneWidget,
+        );
+        expect(find.text('Action'), findsOneWidget);
+        expect(find.text('Fantasy'), findsOneWidget);
+        expect(find.text('Chapter 1'), findsOneWidget);
+        expect(find.text('Chapter 2'), findsOneWidget);
+
+        // Sort order toggle flips Chapter 1 and Chapter 2 order.
+        final ch1Before = tester.getTopLeft(find.text('Chapter 1')).dy;
+        final ch2Before = tester.getTopLeft(find.text('Chapter 2')).dy;
+        expect(ch1Before, lessThan(ch2Before));
+
+        await tester.tap(find.byKey(const Key('chapter-sort-toggle')));
+        await tester.pumpAndSettle();
+
+        final ch1After = tester.getTopLeft(find.text('Chapter 1')).dy;
+        final ch2After = tester.getTopLeft(find.text('Chapter 2')).dy;
+        expect(ch2After, lessThan(ch1After));
+
+        // Toggle favorite on and off.
+        expect(await db.isFavorite('comic-plugin', 'comic-1'), isFalse);
+        await tester.tap(find.text('Favorite'));
+        await tester.pumpAndSettle();
+        expect(await db.isFavorite('comic-plugin', 'comic-1'), isTrue);
+        expect(find.text('Favorited'), findsOneWidget);
+
+        // Tap Chapter 1 -> saves history and opens ComicReaderScreen.
+        await tester.tap(find.text('Chapter 1'));
+        await tester.pumpAndSettle();
+
+        final history = await db.getHistory(type: 'comic');
+        expect(history, hasLength(1));
+        expect(history.single.itemId, 'comic-1');
+        expect(history.single.lastEpisodeOrChapterId, 'ch-1');
+        expect(history.single.lastEpisodeOrChapterName, 'Chapter 1');
+        expect(find.byType(ComicReaderScreen), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'opens NovelReaderScreen for novel chapters and shows error retry state',
+      (tester) async {
+        var detailAttempt = 0;
+        fakeRepo.onGetDetail = (_, _) async {
+          detailAttempt++;
+          if (detailAttempt == 1) {
+            throw const PluginExecutionException(
+              'novel-plugin',
+              'getDetail',
+              'Gateway timeout',
+            );
+          }
+          return const MediaDetail(
+            id: 'novel-1',
+            title: 'Chronicles of Dawn',
+            chapters: [
+              Chapter(id: 'nch-1', name: 'Prologue'),
+            ],
+          );
+        };
+        fakeRepo.onGetChapter = (_, _) async => const ChapterContent(
+              type: 'novel',
+              content: '<p>It was a bright morning.</p>',
+              isHtml: true,
+            );
+
+        await tester.pumpWidget(
+          buildScope(
+            const MediaReaderDetailScreen(
+              pluginId: 'novel-plugin',
+              itemId: 'novel-1',
+              mediaType: 'novel',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Gateway timeout'), findsOneWidget);
+        expect(find.text('Retry'), findsOneWidget);
+        expect(find.text('Open in Playground'), findsOneWidget);
+
+        await tester.tap(find.text('Retry'));
+        await tester.pumpAndSettle();
+
+        expect(detailAttempt, 2);
+        expect(find.text('Prologue'), findsOneWidget);
+
+        await tester.tap(find.text('Prologue'));
+        await tester.pumpAndSettle();
+
+        final history = await db.getHistory(type: 'novel');
+        expect(history, hasLength(1));
+        expect(history.single.lastEpisodeOrChapterId, 'nch-1');
+        expect(find.byType(NovelReaderScreen), findsOneWidget);
+      },
+    );
+  });
+
+  group('ComicReaderScreen', () {
+    testWidgets(
+      'toggles between Webtoon (ListView) and Paged (PageView) and navigates chapters with preloading',
+      (tester) async {
+        final fetchedChapters = <String>[];
+        fakeRepo.onGetChapter = (pluginId, chapterId) async {
+          fetchedChapters.add(chapterId);
+          return ChapterContent(
+            type: 'comic',
+            images: [
+              ComicImage(url: 'https://img.example.com/$chapterId-1.jpg'),
+              ComicImage(url: 'https://img.example.com/$chapterId-2.jpg'),
+            ],
+          );
+        };
+
+        await tester.pumpWidget(
+          buildScope(
+            const ComicReaderScreen(
+              pluginId: 'comic-plugin',
+              itemId: 'comic-1',
+              itemTitle: 'Skyward Blade',
+              chapters: [
+                Chapter(id: 'ch-1', name: 'Chapter 1'),
+                Chapter(id: 'ch-2', name: 'Chapter 2'),
+                Chapter(id: 'ch-3', name: 'Chapter 3'),
+              ],
+              initialChapterIndex: 0,
+              initialContent: ChapterContent(
+                type: 'comic',
+                images: [
+                  ComicImage(url: 'https://img.example.com/1.jpg'),
+                  ComicImage(url: 'https://img.example.com/2.jpg'),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Starts in Webtoon mode with ListView and InteractiveViewer.
+        expect(find.byType(ListView), findsOneWidget);
+        expect(find.byType(PageView), findsNothing);
+        expect(find.byType(InteractiveViewer), findsWidgets);
+
+        // Toggle to Paged mode -> switches to PageView.
+        await tester.tap(find.text('Paged'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PageView), findsOneWidget);
+        expect(find.byType(ListView), findsNothing);
+        expect(find.byType(InteractiveViewer), findsWidgets);
+
+        // Advancing to last page triggers background preload of Chapter 2.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(fetchedChapters, contains('ch-2'));
+
+        // Toggle back to Webtoon mode -> switches back to ListView.
+        await tester.tap(find.text('Webtoon'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ListView), findsOneWidget);
+        expect(find.byType(PageView), findsNothing);
+
+        // Navigate to next chapter via Next button; uses preloaded ch-2 and updates history.
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Chapter 2'), findsWidgets);
+        final history = await db.getHistory(type: 'comic');
+        expect(history, hasLength(1));
+        expect(history.single.lastEpisodeOrChapterId, 'ch-2');
+      },
+    );
+  });
+
+  group('NovelReaderScreen', () {
+    testWidgets(
+      'strips HTML, switches Light/Dark/Sepia themes, adjusts font size, and navigates chapters',
+      (tester) async {
+        fakeRepo.onGetChapter = (pluginId, chapterId) async {
+          return const ChapterContent(
+            type: 'novel',
+            content: 'Second chapter plain text paragraph.',
+            isHtml: false,
+          );
+        };
+
+        await tester.pumpWidget(
+          buildScope(
+            const NovelReaderScreen(
+              pluginId: 'novel-plugin',
+              itemId: 'novel-1',
+              itemTitle: 'Chronicles of Dawn',
+              chapters: [
+                Chapter(id: 'nch-1', name: 'Chapter 1'),
+                Chapter(id: 'nch-2', name: 'Chapter 2'),
+              ],
+              initialChapterIndex: 0,
+              initialContent: ChapterContent(
+                type: 'novel',
+                content:
+                    '<h1>Prologue</h1><p>First <b>bold</b> paragraph.</p><p>Second paragraph.</p>',
+                isHtml: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // HTML tags are stripped cleanly while text content renders.
+        expect(find.text('Prologue'), findsOneWidget);
+        expect(find.text('First bold paragraph.'), findsOneWidget);
+        expect(find.text('Second paragraph.'), findsOneWidget);
+
+        // Open settings bar.
+        await tester.tap(find.byKey(const Key('novel-settings-toggle')));
+        await tester.pumpAndSettle();
+
+        // Default Light theme background.
+        Scaffold scaffold = tester.widget(find.byType(Scaffold));
+        expect(scaffold.backgroundColor, const Color(0xFFFFFFFF));
+
+        // Switch to Dark theme.
+        await tester.tap(find.text('Dark'));
+        await tester.pumpAndSettle();
+        scaffold = tester.widget(find.byType(Scaffold));
+        expect(scaffold.backgroundColor, const Color(0xFF121212));
+
+        // Switch to Sepia theme.
+        await tester.tap(find.text('Sepia'));
+        await tester.pumpAndSettle();
+        scaffold = tester.widget(find.byType(Scaffold));
+        expect(scaffold.backgroundColor, const Color(0xFFF4ECD8));
+
+        // Adjust font size up and verify paragraph style updates.
+        final beforeText =
+            tester.widget<Text>(find.text('First bold paragraph.'));
+        final initialFontSize = beforeText.style?.fontSize ?? 18.0;
+
+        await tester.tap(find.byKey(const Key('novel-font-increase')));
+        await tester.pumpAndSettle();
+
+        final afterText =
+            tester.widget<Text>(find.text('First bold paragraph.'));
+        expect(afterText.style?.fontSize, greaterThan(initialFontSize));
+
+        // Switch font family to Serif.
+        await tester.tap(find.text('Serif'));
+        await tester.pumpAndSettle();
+        final serifText =
+            tester.widget<Text>(find.text('First bold paragraph.'));
+        expect(serifText.style?.fontFamily, 'serif');
+
+        // Navigate to next chapter and verify history saved.
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Second chapter plain text paragraph.'),
+          findsOneWidget,
+        );
+        final history = await db.getHistory(type: 'novel');
+        expect(history, hasLength(1));
+        expect(history.single.lastEpisodeOrChapterId, 'nch-2');
+      },
+    );
+  });
+
+  group('Reader router wiring', () {
+    testWidgets('routes /reader/:pluginId/:itemId to MediaReaderDetailScreen', (
+      tester,
+    ) async {
+      fakeRepo.onGetDetail = (_, _) async => const MediaDetail(
+            id: 'r1',
+            title: 'Routed Comic',
+            chapters: [Chapter(id: 'c1', name: 'Ch 1')],
+          );
+
+      final router = createAppRouter(
+        initialLocation: '/reader/comic-plugin/r1',
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            pluginRepositoryProvider.overrideWithValue(fakeRepo),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MediaReaderDetailScreen), findsOneWidget);
+      expect(find.text('Routed Comic'), findsWidgets);
+    });
+  });
+}

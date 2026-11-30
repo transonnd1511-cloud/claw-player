@@ -3,6 +3,9 @@ import 'package:claw_media/features/iptv/iptv_screen.dart';
 import 'package:claw_media/features/library/library_screen.dart';
 import 'package:claw_media/features/movie/movie_detail_screen.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
+import 'package:claw_media/features/reader/comic_reader_screen.dart';
+import 'package:claw_media/features/reader/media_reader_detail_screen.dart';
+import 'package:claw_media/features/reader/novel_reader_screen.dart';
 import 'package:claw_media/features/repositories/repositories_screen.dart';
 import 'package:claw_media/features/search/search_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
@@ -113,15 +116,47 @@ GoRouter createAppRouter({String initialLocation = '/home'}) {
         },
       ),
       GoRoute(
+        path: '/reader/comic',
+        builder: (context, state) {
+          final extra = state.extra;
+          if (extra is ComicReaderArgs) {
+            return ComicReaderScreen.fromArgs(extra);
+          }
+          return const _RoutePlaceholderScreen(
+            title: 'Comic Reader',
+            subtitle: 'No chapter arguments provided',
+          );
+        },
+      ),
+      GoRoute(
+        path: '/reader/novel',
+        builder: (context, state) {
+          final extra = state.extra;
+          if (extra is NovelReaderArgs) {
+            return NovelReaderScreen.fromArgs(extra);
+          }
+          return const _RoutePlaceholderScreen(
+            title: 'Novel Reader',
+            subtitle: 'No chapter arguments provided',
+          );
+        },
+      ),
+      GoRoute(
         path: '/reader/:pluginId/:itemId',
         builder: (context, state) {
           final pluginId = state.pathParameters['pluginId'] ?? '';
           final itemId = Uri.decodeComponent(
             state.pathParameters['itemId'] ?? '',
           );
-          return _RoutePlaceholderScreen(
-            title: 'Media Reader',
-            subtitle: '$pluginId • $itemId',
+          final title = state.uri.queryParameters['title'];
+          final posterUrl = state.uri.queryParameters['posterUrl'];
+          final mediaType = state.uri.queryParameters['mediaType'];
+          return MediaReaderDetailScreen(
+            pluginId: pluginId,
+            itemId: itemId,
+            title: title,
+            posterUrl: posterUrl,
+            mediaType: mediaType,
           );
         },
       ),
