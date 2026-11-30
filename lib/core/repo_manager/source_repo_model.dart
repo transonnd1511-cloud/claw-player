@@ -1,0 +1,150 @@
+import '../../shared/models/json_validation.dart';
+import '../../shared/models/schema_validation_exception.dart';
+
+export '../../shared/models/schema_validation_exception.dart';
+
+enum PluginType { movie, comic, novel, iptv }
+
+enum PluginFormat { js, m3u, json }
+
+class PluginManifest {
+  const PluginManifest({
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.version,
+    this.iconUrl,
+    this.format = PluginFormat.js,
+    required this.entryUrl,
+    this.config = const {},
+  });
+
+  factory PluginManifest.fromJson(Map<String, dynamic> json) =>
+      _fromJson(json, '');
+
+  static PluginManifest _fromJson(Map<String, dynamic> json, String prefix) {
+    final typeRaw = requireString(json, 'type', prefix: prefix);
+    final type = _parseEnum(
+      PluginType.values,
+      typeRaw,
+      joinFieldPath(prefix, 'type'),
+    );
+
+    final formatRaw = optionalString(json, 'format', prefix: prefix);
+    final format = formatRaw == null
+        ? PluginFormat.js
+        : _parseEnum(
+            PluginFormat.values,
+            formatRaw,
+            joinFieldPath(prefix, 'format'),
+          );
+
+    if ((format == PluginFormat.m3u || format == PluginFormat.json) &&
+        type != PluginType.iptv) {
+      throw SchemaValidationException(
+        joinFieldPath(prefix, 'format'),
+        'format "${format.name}" is only supported for "iptv" plugins',
+      );
+    }
+
+    final rawConfig = json['config'];
+    final config = rawConfig == null
+        ? const <String, dynamic>{}
+        : Map<String, dynamic>.unmodifiable(
+            asJsonMap(rawConfig, joinFieldPath(prefix, 'config')),
+          );
+
+    return PluginManifest(
+      id: requireString(json, 'id', prefix: prefix),
+      name: requireString(json, 'name', prefix: prefix),
+      type: type,
+      version: requireString(json, 'version', prefix: prefix),
+      iconUrl: optionalString(json, 'iconUrl', prefix: prefix),
+      format: format,
+      entryUrl: requireString(json, 'entryUrl', prefix: prefix, nonEmpty: true),
+      config: config,
+    );
+  }
+
+  static T _parseEnum<T extends Enum>(List<T> values, String raw, String field) {
+    for (final value in values) {
+      if (value.name == raw) {
+        return value;
+      }
+    }
+    final allowed = values.map((v) => '"${v.name}"').join(', ');
+    throw SchemaValidationException(field, 'must be one of $allowed, got "$raw"');
+  }
+
+  final String id;
+  final String name;
+  final PluginType type;
+  final String version;
+  final String? iconUrl;
+  final PluginFormat format;
+  final String entryUrl;
+  final Map<String, dynamic> config;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'type': type.name,
+        'version': version,
+        if (iconUrl != null) 'iconUrl': iconUrl,
+        'format': format.name,
+        'entryUrl': entryUrl,
+        'config': config,
+      };
+}
+
+class SourceRepo {
+  const SourceRepo({
+    required this.schemaVersion,
+    required this.repoId,
+    required this.repoName,
+    this.author,
+    required this.sourceUrl,
+    required this.plugins,
+  });
+
+  factory SourceRepo.fromJson(
+    Map<String, dynamic> json, {
+    String? sourceUrl,
+  }) {
+    final schemaVersion = requireInt(json, 'schemaVersion');
+    if (schemaVersion != 1) {
+      throw SchemaValidationException(
+        'schemaVersion',
+        'unsupported schemaVersion $schemaVersion (expected 1)',
+      );
+    }
+
+    final resolvedSourceUrl =
+        sourceUrl ?? optionalString(json, 'sourceUrl') ?? '';
+
+    return SourceRepo(
+      schemaVersion: schemaVersion,
+      repoId: requireString(json, 'repoId'),
+      repoName: requireString(json, 'repoName'),
+      author: optionalString(json, 'author'),
+      sourceUrl: resolvedSourceUrl,
+      plugins: parseModelList(json, 'plugins', PluginManifest._fromJson),
+    );
+  }
+
+  final int schemaVersion;
+  final String repoId;
+  final String repoName;
+  final String? author;
+  final String sourceUrl;
+  final List<PluginManifest> plugins;
+
+  Map<String, dynamic> toJson() => {
+        'schemaVersion': schemaVersion,
+        'repoId': repoId,
+        'repoName': repoName,
+        if (author != null) 'author': author,
+        if (sourceUrl.isNotEmpty) 'sourceUrl': sourceUrl,
+        'plugins': plugins.map((p) => p.toJson()).toList(),
+      };
+}
