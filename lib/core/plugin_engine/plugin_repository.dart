@@ -1,0 +1,258 @@
+import 'package:claw_media/core/plugin_engine/host_bridge.dart';
+import 'package:claw_media/core/plugin_engine/iptv_parser.dart';
+import 'package:claw_media/core/plugin_engine/js_plugin_runtime.dart';
+import 'package:claw_media/core/repo_manager/repo_manager_service.dart';
+import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/shared/models/json_validation.dart';
+import 'package:claw_media/shared/models/media_models.dart';
+
+/// Wraps any lookup, runtime, timeout, or schema validation failure thrown
+/// while executing a plugin method, preserving captured logs and HTTP traces.
+class PluginExecutionException implements Exception {
+  const PluginExecutionException(
+    this.pluginId,
+    this.functionName,
+    this.message, {
+    this.logs = const [],
+    this.httpTraces = const [],
+    this.cause,
+  });
+
+  final String pluginId;
+  final String functionName;
+  final String message;
+  final List<PluginLogEntry> logs;
+  final List<HttpTraceEntry> httpTraces;
+  final Object? cause;
+
+  @override
+  String toString() =>
+      'PluginExecutionException($pluginId.$functionName): $message';
+}
+
+/// Unified dispatcher and fault-isolation boundary for executing cached JS
+/// and native IPTV (`m3u` / `json`) plugins.
+class PluginRepository {
+  PluginRepository(this._repoManager, this._jsRuntime);
+
+  final RepoManagerService _repoManager;
+  final JsPluginRuntime _jsRuntime;
+
+  /// Fetches the home listing for [pluginId] at [page].
+  Future<PagedMediaResult> getHome(String pluginId, {int page = 1}) {
+    return _executeJsModel(
+      pluginId: pluginId,
+      functionName: 'getHome',
+      args: [page],
+      parse: (data) => PagedMediaResult.fromJson(asJsonMap(data, 'root')),
+    );
+  }
+
+  /// Searches [pluginId] for [query] at [page].
+  Future<PagedMediaResult> search(
+    String pluginId,
+    String query, {
+    int page = 1,
+  }) {
+    return _executeJsModel(
+      pluginId: pluginId,
+      functionName: 'search',
+      args: [query, page],
+      parse: (data) => PagedMediaResult.fromJson(asJsonMap(data, 'root')),
+    );
+  }
+
+  /// Fetches item metadata and episode/chapter lists for [id] from [pluginId].
+  Future<MediaDetail> getDetail(String pluginId, String id) {
+    return _executeJsModel(
+      pluginId: pluginId,
+      functionName: 'getDetail',
+      args: [id],
+      parse: (data) => MediaDetail.fromJson(asJsonMap(data, 'root')),
+    );
+  }
+
+  /// Resolves playable streams for [episodeId] from a movie plugin [pluginId].
+  Future<StreamResult> getStream(String pluginId, String episodeId) {
+    return _executeJsModel(
+      pluginId: pluginId,
+      functionName: 'getStream',
+      args: [episodeId],
+      parse: (data) => StreamResult.fromJson(asJsonMap(data, 'root')),
+    );
+  }
+
+  /// Fetches chapter images or text/HTML content for [chapterId] from a comic
+  /// or novel plugin [pluginId].
+  Future<ChapterContent> getChapter(String pluginId, String chapterId) {
+    return _executeJsModel(
+      pluginId: pluginId,
+      functionName: 'getChapter',
+      args: [chapterId],
+      parse: (data) => ChapterContent.fromJson(asJsonMap(data, 'root')),
+    );
+  }
+
+  /// Loads IPTV channels from [pluginId], dispatching `m3u`/`json` payloads to
+  /// [IptvParser] and `js` plugins to [JsPluginRuntime].
+  Future<List<IptvChannel>> getChannels(String pluginId) async {
+    const functionName = 'getChannels';
+    try {
+      final plugin = await _requirePlugin(pluginId, functionName);
+      switch (plugin.format) {
+        case 'm3u':
+          return IptvParser.parseM3u(plugin.scriptPayload);
+        case 'json':
+          return IptvParser.parseJson(plugin.scriptPayload);
+        case 'js':
+          return await _executeJsWithPlugin(
+            plugin: plugin,
+            functionName: functionName,
+            args: const [],
+            parse: _parseJsChannels,
+          );
+        default:
+          throw PluginExecutionException(
+            pluginId,
+            functionName,
+            'Unsupported plugin format "${plugin.format}".',
+          );
+      }
+    } on PluginExecutionException {
+      rethrow;
+    } catch (error) {
+      throw _wrapError(
+        pluginId: pluginId,
+        functionName: functionName,
+        error: error,
+      );
+    }
+  }
+
+  Future<PluginsCacheData> _requirePlugin(
+    String pluginId,
+    String functionName,
+  ) async {
+    final plugin = await _repoManager.getPlugin(pluginId);
+    if (plugin == null) {
+      throw PluginExecutionException(
+        pluginId,
+        functionName,
+        'Plugin "$pluginId" was not found.',
+      );
+    }
+    return plugin;
+  }
+
+  Future<T> _executeJsModel<T>({
+    required String pluginId,
+    required String functionName,
+    required List<dynamic> args,
+    required T Function(dynamic data) parse,
+  }) async {
+    try {
+      final plugin = await _requirePlugin(pluginId, functionName);
+      if (plugin.format != 'js') {
+        throw PluginExecutionException(
+          pluginId,
+          functionName,
+          'Plugin "$pluginId" with format "${plugin.format}" does not support "$functionName".',
+        );
+      }
+      return await _executeJsWithPlugin(
+        plugin: plugin,
+        functionName: functionName,
+        args: args,
+        parse: parse,
+      );
+    } on PluginExecutionException {
+      rethrow;
+    } catch (error) {
+      throw _wrapError(
+        pluginId: pluginId,
+        functionName: functionName,
+        error: error,
+      );
+    }
+  }
+
+  Future<T> _executeJsWithPlugin<T>({
+    required PluginsCacheData plugin,
+    required String functionName,
+    required List<dynamic> args,
+    required T Function(dynamic data) parse,
+  }) async {
+    final config = _repoManager.getEffectivePluginConfig(plugin);
+    final result = await _jsRuntime.execute(
+      script: plugin.scriptPayload,
+      config: config,
+      functionName: functionName,
+      args: args,
+      timeout: _resolveTimeout(config),
+    );
+    try {
+      return parse(result.data);
+    } catch (error) {
+      throw _wrapError(
+        pluginId: plugin.pluginId,
+        functionName: functionName,
+        error: error,
+        logs: result.logs,
+        httpTraces: result.httpTraces,
+      );
+    }
+  }
+
+  List<IptvChannel> _parseJsChannels(dynamic data) {
+    if (data is List) {
+      return List<IptvChannel>.unmodifiable([
+        for (var i = 0; i < data.length; i++)
+          IptvChannel.fromJson(asJsonMap(data[i], 'channels[$i]')),
+      ]);
+    }
+    final root = asJsonMap(data, 'root');
+    return parseModelList(
+      root,
+      'channels',
+      (item, _) => IptvChannel.fromJson(item),
+    );
+  }
+
+  Duration _resolveTimeout(Map<String, dynamic> config) {
+    final timeoutMs = config['timeoutMs'];
+    if (timeoutMs is int && timeoutMs > 0) {
+      return Duration(milliseconds: timeoutMs);
+    }
+    final timeoutSeconds = config['timeoutSeconds'];
+    if (timeoutSeconds is int && timeoutSeconds > 0) {
+      return Duration(seconds: timeoutSeconds);
+    }
+    return const Duration(seconds: 15);
+  }
+
+  PluginExecutionException _wrapError({
+    required String pluginId,
+    required String functionName,
+    required Object error,
+    List<PluginLogEntry> logs = const [],
+    List<HttpTraceEntry> httpTraces = const [],
+  }) {
+    if (error is PluginExecutionException) {
+      return error;
+    }
+    final message = switch (error) {
+      PluginRuntimeException(:final message) => message,
+      PluginTimeoutException(:final message) => message ?? error.toString(),
+      SchemaValidationException() => error.toString(),
+      _ => error.toString(),
+    };
+    return PluginExecutionException(
+      pluginId,
+      functionName,
+      message,
+      logs: logs,
+      httpTraces: httpTraces,
+      cause: error,
+    );
+  }
+}
