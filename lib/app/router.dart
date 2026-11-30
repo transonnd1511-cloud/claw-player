@@ -3,6 +3,7 @@ import 'package:claw_media/features/iptv/iptv_screen.dart';
 import 'package:claw_media/features/library/library_screen.dart';
 import 'package:claw_media/features/movie/movie_detail_screen.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
+import 'package:claw_media/features/playground/playground_screen.dart';
 import 'package:claw_media/features/reader/comic_reader_screen.dart';
 import 'package:claw_media/features/reader/media_reader_detail_screen.dart';
 import 'package:claw_media/features/reader/novel_reader_screen.dart';
@@ -89,13 +90,10 @@ GoRouter createAppRouter({String initialLocation = '/home'}) {
       GoRoute(
         path: '/playground',
         builder: (context, state) {
-          final pluginId = state.uri.queryParameters['pluginId'];
-          return _RoutePlaceholderScreen(
-            title: 'Plugin Playground',
-            subtitle: pluginId != null && pluginId.isNotEmpty
-                ? 'Selected plugin: $pluginId'
-                : 'Developer Mode runtime & schema validator',
-          );
+          final rawPluginId = state.uri.queryParameters['pluginId'];
+          final pluginId =
+              rawPluginId != null && rawPluginId.isNotEmpty ? rawPluginId : null;
+          return PlaygroundScreen(initialPluginId: pluginId);
         },
       ),
       GoRoute(
