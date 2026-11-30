@@ -1,0 +1,348 @@
+import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
+import 'package:drift/drift.dart' hide Column;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Displays persisted playback/reading History (with episode/chapter and
+/// resume position) and Favorites, with single-item remove and clear-all
+/// actions.
+class LibraryScreen extends ConsumerWidget {
+  const LibraryScreen({super.key});
+
+  void _openItem(
+    BuildContext context, {
+    required String pluginId,
+    required String itemId,
+    required String type,
+  }) {
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    final encodedId = Uri.encodeComponent(itemId);
+    switch (type) {
+      case 'movie':
+        router.push('/movie/$pluginId/$encodedId');
+        break;
+      case 'iptv':
+        router.push('/iptv/$pluginId');
+        break;
+      default:
+        router.push('/reader/$pluginId/$encodedId');
+        break;
+    }
+  }
+
+  Future<void> _removeHistoryEntry(WidgetRef ref, HistoryEntry entry) async {
+    final db = ref.read(appDatabaseProvider);
+    await (db.delete(db.historyEntries)
+          ..where(
+            (t) =>
+                t.pluginId.equals(entry.pluginId) &
+                t.itemId.equals(entry.itemId),
+          ))
+        .go();
+    ref.invalidate(historyListProvider);
+  }
+
+  Future<void> _clearHistory(WidgetRef ref) async {
+    final db = ref.read(appDatabaseProvider);
+    await db.delete(db.historyEntries).go();
+    ref.invalidate(historyListProvider);
+  }
+
+  Future<void> _removeFavoriteEntry(WidgetRef ref, FavoriteEntry entry) async {
+    final db = ref.read(appDatabaseProvider);
+    await (db.delete(db.favoriteEntries)
+          ..where(
+            (t) =>
+                t.pluginId.equals(entry.pluginId) &
+                t.itemId.equals(entry.itemId),
+          ))
+        .go();
+    ref.invalidate(favoritesListProvider);
+  }
+
+  Future<void> _clearFavorites(WidgetRef ref) async {
+    final db = ref.read(appDatabaseProvider);
+    await db.delete(db.favoriteEntries).go();
+    ref.invalidate(favoritesListProvider);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Library'),
+          bottom: const TabBar(
+            tabs: [
+              Tab(icon: Icon(Icons.history), text: 'History'),
+              Tab(icon: Icon(Icons.favorite_outline), text: 'Favorites'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            _HistoryTab(
+              onOpen: (entry) => _openItem(
+                context,
+                pluginId: entry.pluginId,
+                itemId: entry.itemId,
+                type: entry.type,
+              ),
+              onRemove: (entry) => _removeHistoryEntry(ref, entry),
+              onClear: () => _clearHistory(ref),
+            ),
+            _FavoritesTab(
+              onOpen: (entry) => _openItem(
+                context,
+                pluginId: entry.pluginId,
+                itemId: entry.itemId,
+                type: entry.type,
+              ),
+              onRemove: (entry) => _removeFavoriteEntry(ref, entry),
+              onClear: () => _clearFavorites(ref),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HistoryTab extends ConsumerWidget {
+  const _HistoryTab({
+    required this.onOpen,
+    required this.onRemove,
+    required this.onClear,
+  });
+
+  final ValueChanged<HistoryEntry> onOpen;
+  final ValueChanged<HistoryEntry> onRemove;
+  final VoidCallback onClear;
+
+  String _formatPosition(int seconds) {
+    if (seconds <= 0) return '';
+    final duration = Duration(seconds: seconds);
+    final hours = duration.inHours;
+    final minutes = (duration.inMinutes % 60).toString().padLeft(2, '0');
+    final secs = (duration.inSeconds % 60).toString().padLeft(2, '0');
+    if (hours > 0) {
+      return '$hours:$minutes:$secs';
+    }
+    return '$minutes:$secs';
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final historyAsync = ref.watch(historyListProvider);
+
+    return historyAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) => Center(child: Text('Failed to load history: $error')),
+      data: (entries) {
+        if (entries.isEmpty) {
+          return const Center(
+            child: Text('No watch or reading history yet.'),
+          );
+        }
+
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Row(
+                children: [
+                  Text(
+                    '${entries.length} item(s)',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: onClear,
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                    label: const Text('Clear History'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.all(16),
+                itemCount: entries.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final entry = entries[index];
+                  final positionLabel = _formatPosition(entry.positionSeconds);
+                  final progressParts = <String>[
+                    entry.type.toUpperCase(),
+                    if (entry.lastEpisodeOrChapterName != null &&
+                        entry.lastEpisodeOrChapterName!.trim().isNotEmpty)
+                      entry.lastEpisodeOrChapterName!,
+                    if (positionLabel.isNotEmpty) 'Resume $positionLabel',
+                  ];
+
+                  return TvFocusCard(
+                    onTap: () => onOpen(entry),
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      child: ListTile(
+                        leading: _PosterThumbnail(
+                          posterUrl: entry.posterUrl,
+                          type: entry.type,
+                        ),
+                        title: Text(
+                          entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          progressParts.join(' • '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Remove from history',
+                          onPressed: () => onRemove(entry),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _FavoritesTab extends ConsumerWidget {
+  const _FavoritesTab({
+    required this.onOpen,
+    required this.onRemove,
+    required this.onClear,
+  });
+
+  final ValueChanged<FavoriteEntry> onOpen;
+  final ValueChanged<FavoriteEntry> onRemove;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final favoritesAsync = ref.watch(favoritesListProvider);
+
+    return favoritesAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) =>
+          Center(child: Text('Failed to load favorites: $error')),
+      data: (entries) {
+        if (entries.isEmpty) {
+          return const Center(
+            child: Text('No favorites saved yet.'),
+          );
+        }
+
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Row(
+                children: [
+                  Text(
+                    '${entries.length} favorite(s)',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: onClear,
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                    label: const Text('Clear Favorites'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.all(16),
+                itemCount: entries.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final entry = entries[index];
+                  return TvFocusCard(
+                    onTap: () => onOpen(entry),
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      child: ListTile(
+                        leading: _PosterThumbnail(
+                          posterUrl: entry.posterUrl,
+                          type: entry.type,
+                        ),
+                        title: Text(
+                          entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          '${entry.type.toUpperCase()} • ${entry.pluginId}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Remove from favorites',
+                          onPressed: () => onRemove(entry),
+                          icon: const Icon(Icons.favorite, color: Colors.redAccent),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _PosterThumbnail extends StatelessWidget {
+  const _PosterThumbnail({
+    required this.posterUrl,
+    required this.type,
+  });
+
+  final String? posterUrl;
+  final String type;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = switch (type) {
+      'movie' => Icons.movie_outlined,
+      'comic' => Icons.menu_book_outlined,
+      'novel' => Icons.auto_stories_outlined,
+      'iptv' => Icons.live_tv_outlined,
+      _ => Icons.bookmark_outline,
+    };
+
+    if (posterUrl == null || posterUrl!.trim().isEmpty) {
+      return CircleAvatar(child: Icon(icon));
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Image.network(
+        posterUrl!,
+        width: 44,
+        height: 56,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => CircleAvatar(child: Icon(icon)),
+      ),
+    );
+  }
+}

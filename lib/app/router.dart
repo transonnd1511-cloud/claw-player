@@ -1,0 +1,195 @@
+import 'package:claw_media/features/home/home_screen.dart';
+import 'package:claw_media/features/library/library_screen.dart';
+import 'package:claw_media/features/repositories/repositories_screen.dart';
+import 'package:claw_media/features/search/search_screen.dart';
+import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
+import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+const List<AdaptiveDestination> appDestinations = [
+  AdaptiveDestination(
+    label: 'Home',
+    icon: Icons.home_outlined,
+    selectedIcon: Icons.home,
+  ),
+  AdaptiveDestination(
+    label: 'Search',
+    icon: Icons.search_outlined,
+    selectedIcon: Icons.search,
+  ),
+  AdaptiveDestination(
+    label: 'Library',
+    icon: Icons.bookmarks_outlined,
+    selectedIcon: Icons.bookmarks,
+  ),
+  AdaptiveDestination(
+    label: 'Sources',
+    icon: Icons.extension_outlined,
+    selectedIcon: Icons.extension,
+  ),
+];
+
+/// Provides the application's [GoRouter] graph connecting top-level adaptive
+/// shell tabs with media detail, IPTV, reader, and Playground routes.
+final appRouterProvider = Provider<GoRouter>((ref) {
+  return createAppRouter();
+});
+
+GoRouter createAppRouter({String initialLocation = '/home'}) {
+  return GoRouter(
+    initialLocation: initialLocation,
+    routes: [
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) {
+          return _AppShell(navigationShell: navigationShell);
+        },
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/home',
+                builder: (context, state) => const HomeScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/search',
+                builder: (context, state) => const SearchScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/library',
+                builder: (context, state) => const LibraryScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/sources',
+                builder: (context, state) => const RepositoriesScreen(),
+              ),
+            ],
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '/playground',
+        builder: (context, state) {
+          final pluginId = state.uri.queryParameters['pluginId'];
+          return _RoutePlaceholderScreen(
+            title: 'Plugin Playground',
+            subtitle: pluginId != null && pluginId.isNotEmpty
+                ? 'Selected plugin: $pluginId'
+                : 'Developer Mode runtime & schema validator',
+          );
+        },
+      ),
+      GoRoute(
+        path: '/movie/:pluginId/:itemId',
+        builder: (context, state) {
+          final pluginId = state.pathParameters['pluginId'] ?? '';
+          final itemId = Uri.decodeComponent(
+            state.pathParameters['itemId'] ?? '',
+          );
+          return _RoutePlaceholderScreen(
+            title: 'Movie Detail',
+            subtitle: '$pluginId • $itemId',
+          );
+        },
+      ),
+      GoRoute(
+        path: '/reader/:pluginId/:itemId',
+        builder: (context, state) {
+          final pluginId = state.pathParameters['pluginId'] ?? '';
+          final itemId = Uri.decodeComponent(
+            state.pathParameters['itemId'] ?? '',
+          );
+          return _RoutePlaceholderScreen(
+            title: 'Media Reader',
+            subtitle: '$pluginId • $itemId',
+          );
+        },
+      ),
+      GoRoute(
+        path: '/iptv/:pluginId',
+        builder: (context, state) {
+          final pluginId = state.pathParameters['pluginId'] ?? '';
+          return _RoutePlaceholderScreen(
+            title: 'IPTV Player',
+            subtitle: pluginId,
+          );
+        },
+      ),
+    ],
+  );
+}
+
+class _AppShell extends ConsumerWidget {
+  const _AppShell({required this.navigationShell});
+
+  final StatefulNavigationShell navigationShell;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tvOverride = ref.watch(tvModeProvider);
+    return AdaptiveScaffold(
+      selectedIndex: navigationShell.currentIndex,
+      onDestinationSelected: (index) {
+        navigationShell.goBranch(
+          index,
+          initialLocation: index == navigationShell.currentIndex,
+        );
+      },
+      destinations: appDestinations,
+      isTvOverride: tvOverride ? true : null,
+      body: navigationShell,
+    );
+  }
+}
+
+class _RoutePlaceholderScreen extends StatelessWidget {
+  const _RoutePlaceholderScreen({
+    required this.title,
+    required this.subtitle,
+  });
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

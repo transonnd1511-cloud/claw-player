@@ -1,0 +1,498 @@
+import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/repo_manager/source_repo_model.dart';
+import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
+import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _SearchResultHit {
+  const _SearchResultHit({
+    required this.plugin,
+    required this.id,
+    required this.title,
+    this.posterUrl,
+    this.subtitle,
+  });
+
+  final PluginsCacheData plugin;
+  final String id;
+  final String title;
+  final String? posterUrl;
+  final String? subtitle;
+}
+
+/// Cross-source search screen supporting filtering by [PluginType], targeting
+/// a specific plugin or all enabled plugins of the selected type, and rendering
+/// results in a D-pad focusable `TvFocusCard` grid.
+class SearchScreen extends ConsumerStatefulWidget {
+  const SearchScreen({super.key});
+
+  @override
+  ConsumerState<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends ConsumerState<SearchScreen> {
+  final TextEditingController _queryController = TextEditingController();
+
+  PluginType? _selectedType;
+  String? _selectedPluginId; // null = search across all enabled plugins
+
+  bool _isSearching = false;
+  bool _isLoadingMore = false;
+  bool _hasSearched = false;
+  int _page = 1;
+  bool _canLoadMore = false;
+  List<_SearchResultHit> _results = const [];
+  List<String> _pluginErrors = const [];
+
+  @override
+  void dispose() {
+    _queryController.dispose();
+    super.dispose();
+  }
+
+  List<PluginsCacheData> _filterByType(List<PluginsCacheData> plugins) {
+    if (_selectedType == null) {
+      return plugins;
+    }
+    return plugins.where((p) => p.type == _selectedType!.name).toList();
+  }
+
+  Future<void> _runSearch({bool loadMore = false}) async {
+    final query = _queryController.text.trim();
+    if (query.isEmpty) {
+      return;
+    }
+
+    final allEnabled =
+        ref.read(enabledPluginsProvider(null)).valueOrNull ?? const [];
+    final matchingByType = _filterByType(allEnabled);
+    final targets = _selectedPluginId == null
+        ? matchingByType
+        : matchingByType
+            .where((p) => p.pluginId == _selectedPluginId)
+            .toList();
+
+    if (targets.isEmpty) {
+      setState(() {
+        _hasSearched = true;
+        _results = const [];
+        _pluginErrors = const ['No enabled sources match the current filter.'];
+        _canLoadMore = false;
+      });
+      return;
+    }
+
+    final nextPage = loadMore ? _page + 1 : 1;
+    setState(() {
+      if (loadMore) {
+        _isLoadingMore = true;
+      } else {
+        _isSearching = true;
+        _hasSearched = true;
+        _results = const [];
+        _pluginErrors = const [];
+        _canLoadMore = false;
+        _page = 1;
+      }
+    });
+
+    final repo = ref.read(pluginRepositoryProvider);
+    final hits = <_SearchResultHit>[];
+    final errors = <String>[];
+    var hasNext = false;
+
+    for (final plugin in targets) {
+      try {
+        if (plugin.type == PluginType.iptv.name) {
+          if (!loadMore) {
+            final channels = await repo.getChannels(plugin.pluginId);
+            final lowerQuery = query.toLowerCase();
+            for (final channel in channels) {
+              if (channel.name.toLowerCase().contains(lowerQuery) ||
+                  channel.group.toLowerCase().contains(lowerQuery)) {
+                hits.add(
+                  _SearchResultHit(
+                    plugin: plugin,
+                    id: channel.id,
+                    title: channel.name,
+                    posterUrl: channel.logoUrl,
+                    subtitle: channel.group,
+                  ),
+                );
+              }
+            }
+          }
+        } else {
+          final pageResult = await repo.search(
+            plugin.pluginId,
+            query,
+            page: nextPage,
+          );
+          if (targets.length == 1 && pageResult.hasNext) {
+            hasNext = true;
+          }
+          for (final item in pageResult.items) {
+            hits.add(
+              _SearchResultHit(
+                plugin: plugin,
+                id: item.id,
+                title: item.title,
+                posterUrl: item.posterUrl,
+                subtitle: item.subtitle,
+              ),
+            );
+          }
+        }
+      } catch (error) {
+        errors.add('${plugin.name}: $error');
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _page = nextPage;
+      _results = loadMore ? [..._results, ...hits] : hits;
+      _pluginErrors = errors;
+      _canLoadMore = targets.length == 1 && hasNext;
+      _isSearching = false;
+      _isLoadingMore = false;
+    });
+  }
+
+  void _openHit(_SearchResultHit hit) {
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    final encodedId = Uri.encodeComponent(hit.id);
+    switch (hit.plugin.type) {
+      case 'movie':
+        router.push('/movie/${hit.plugin.pluginId}/$encodedId');
+        break;
+      case 'iptv':
+        router.push('/iptv/${hit.plugin.pluginId}');
+        break;
+      default:
+        router.push('/reader/${hit.plugin.pluginId}/$encodedId');
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pluginsAsync = ref.watch(enabledPluginsProvider(null));
+    final allPlugins = pluginsAsync.valueOrNull ?? const <PluginsCacheData>[];
+    final filteredPlugins = _filterByType(allPlugins);
+
+    final validSelectedPluginId = filteredPlugins.any(
+      (p) => p.pluginId == _selectedPluginId,
+    )
+        ? _selectedPluginId
+        : null;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Search')),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _queryController,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) => _runSearch(),
+                        decoration: InputDecoration(
+                          hintText: 'Search movies, comics, novels, IPTV...',
+                          prefixIcon: const Icon(Icons.search),
+                          border: const OutlineInputBorder(),
+                          suffixIcon: _queryController.text.isNotEmpty
+                              ? IconButton(
+                                  tooltip: 'Clear',
+                                  onPressed: () {
+                                    _queryController.clear();
+                                    setState(() {});
+                                  },
+                                  icon: const Icon(Icons.clear),
+                                )
+                              : null,
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      height: 52,
+                      child: FilledButton(
+                        onPressed: _isSearching ? null : () => _runSearch(),
+                        child: const Text('Search'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('All'),
+                      selected: _selectedType == null,
+                      onSelected: (_) => setState(() {
+                        _selectedType = null;
+                        _selectedPluginId = null;
+                      }),
+                    ),
+                    for (final type in PluginType.values)
+                      ChoiceChip(
+                        label: Text(_labelForType(type)),
+                        selected: _selectedType == type,
+                        onSelected: (_) => setState(() {
+                          _selectedType = type;
+                          _selectedPluginId = null;
+                        }),
+                      ),
+                    const SizedBox(width: 8),
+                    DropdownButton<String?>(
+                      value: validSelectedPluginId,
+                      hint: const Text('All enabled sources'),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('All enabled sources'),
+                        ),
+                        for (final plugin in filteredPlugins)
+                          DropdownMenuItem<String?>(
+                            value: plugin.pluginId,
+                            child: Text(plugin.name),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        setState(() => _selectedPluginId = value);
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (_pluginErrors.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Material(
+                color: Theme.of(context).colorScheme.errorContainer,
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Text(
+                    _pluginErrors.join('\n'),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                        ),
+                  ),
+                ),
+              ),
+            ),
+          const Divider(height: 1),
+          Expanded(
+            child: _buildResultsBody(filteredPlugins),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildResultsBody(List<PluginsCacheData> filteredPlugins) {
+    if (_isSearching) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (!_hasSearched) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            filteredPlugins.isEmpty
+                ? 'Enable a source repository first in Sources, then search here.'
+                : 'Enter a keyword to search across ${filteredPlugins.length} enabled source(s).',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+          ),
+        ),
+      );
+    }
+
+    if (_results.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('No results found.'),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => _runSearch(),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final mode = DeviceLayout.resolve(context);
+    final maxExtent = mode == DeviceLayoutMode.tv ? 220.0 : 175.0;
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.all(16),
+          sliver: SliverGrid(
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: maxExtent,
+              childAspectRatio: 0.62,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final hit = _results[index];
+                return TvFocusCard(
+                  autofocus: index == 0,
+                  onTap: () => _openHit(hit),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color:
+                          Theme.of(context).colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(12),
+                            ),
+                            child: hit.posterUrl != null &&
+                                    hit.posterUrl!.trim().isNotEmpty
+                                ? Image.network(
+                                    hit.posterUrl!,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) =>
+                                        _fallbackCover(hit.plugin.type),
+                                  )
+                                : _fallbackCover(hit.plugin.type),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                hit.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                hit.subtitle != null &&
+                                        hit.subtitle!.trim().isNotEmpty
+                                    ? '${hit.plugin.name} • ${hit.subtitle}'
+                                    : hit.plugin.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelSmall
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+              childCount: _results.length,
+            ),
+          ),
+        ),
+        if (_canLoadMore)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              child: Center(
+                child: FilledButton.tonalIcon(
+                  onPressed: _isLoadingMore
+                      ? null
+                      : () => _runSearch(loadMore: true),
+                  icon: _isLoadingMore
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.expand_more),
+                  label: Text(_isLoadingMore ? 'Loading...' : 'Load more'),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _fallbackCover(String type) {
+    final icon = switch (type) {
+      'movie' => Icons.movie_outlined,
+      'comic' => Icons.menu_book_outlined,
+      'novel' => Icons.auto_stories_outlined,
+      'iptv' => Icons.live_tv_outlined,
+      _ => Icons.extension_outlined,
+    };
+    return Container(
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      child: Center(
+        child: Icon(
+          icon,
+          size: 36,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+
+  String _labelForType(PluginType type) {
+    switch (type) {
+      case PluginType.movie:
+        return 'Movie';
+      case PluginType.comic:
+        return 'Comic';
+      case PluginType.novel:
+        return 'Novel';
+      case PluginType.iptv:
+        return 'IPTV';
+    }
+  }
+}
