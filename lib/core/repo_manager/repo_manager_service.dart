@@ -1,0 +1,290 @@
+import 'dart:convert';
+
+import 'package:claw_media/core/repo_manager/source_repo_model.dart';
+import 'package:claw_media/core/storage/app_database.dart';
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart';
+
+/// Manages source repositories, ETag-cached manifest synchronization, cached
+/// plugin payloads, and per-plugin config overrides.
+class RepoManagerService {
+  RepoManagerService(this._db, this._dio);
+
+  final AppDatabase _db;
+  final Dio _dio;
+
+  /// Fetches the repository manifest at [url], validates it against
+  /// [SourceRepo], downloads each plugin's entry payload, and persists both the
+  /// repository metadata and cached plugins.
+  Future<SourceRepo> addRepository(String url) async {
+    final response = await _dio.get<dynamic>(url);
+    final jsonMap = _decodeJsonMap(response.data);
+    final repo = SourceRepo.fromJson(jsonMap, sourceUrl: url);
+    final etag = response.headers.value('etag');
+    final payloads = await _downloadPluginPayloads(repo.plugins);
+
+    await _persistRepository(
+      url: url,
+      repo: repo,
+      rawManifestJson: jsonEncode(jsonMap),
+      etag: etag,
+      payloads: payloads,
+      syncedAt: DateTime.now(),
+    );
+
+    return repo;
+  }
+
+  /// Synchronizes an already-registered repository at [url] using HTTP
+  /// `If-None-Match` when an ETag is stored.
+  ///
+  /// Returns `null` if [url] is not registered. On `304 Not Modified`, updates
+  /// `lastSyncedAt` and returns the cached [SourceRepo] without wiping plugin
+  /// cache or overrides. On `200`, refreshes manifest, ETag, and payloads while
+  /// preserving existing `overrideConfigJson`.
+  Future<SourceRepo?> syncRepository(String url) async {
+    final existing = await (_db.select(_db.repositories)
+          ..where((t) => t.url.equals(url)))
+        .getSingleOrNull();
+    if (existing == null) {
+      return null;
+    }
+
+    final headers = <String, dynamic>{
+      if (existing.etag != null && existing.etag!.isNotEmpty)
+        'If-None-Match': existing.etag!,
+    };
+
+    final response = await _dio.get<dynamic>(
+      url,
+      options: Options(
+        headers: headers,
+        validateStatus: (status) =>
+            status == 304 || (status != null && status >= 200 && status < 300),
+      ),
+    );
+
+    final now = DateTime.now();
+
+    if (response.statusCode == 304) {
+      await (_db.update(_db.repositories)..where((t) => t.url.equals(url)))
+          .write(RepositoriesCompanion(lastSyncedAt: Value(now)));
+      final cachedJson = _decodeJsonMap(existing.rawManifestJson);
+      return SourceRepo.fromJson(cachedJson, sourceUrl: url);
+    }
+
+    final jsonMap = _decodeJsonMap(response.data);
+    final repo = SourceRepo.fromJson(jsonMap, sourceUrl: url);
+    final newEtag = response.headers.value('etag');
+    final payloads = await _downloadPluginPayloads(repo.plugins);
+
+    await _persistRepository(
+      url: url,
+      repo: repo,
+      rawManifestJson: jsonEncode(jsonMap),
+      etag: newEtag,
+      payloads: payloads,
+      syncedAt: now,
+      existingEnabled: existing.enabled,
+    );
+
+    return repo;
+  }
+
+  /// Deletes the repository at [url] and all of its cached plugins.
+  Future<void> removeRepository(String url) {
+    return _db.transaction(() async {
+      await (_db.delete(_db.pluginsCache)..where((t) => t.repoUrl.equals(url)))
+          .go();
+      await (_db.delete(_db.repositories)..where((t) => t.url.equals(url))).go();
+    });
+  }
+
+  /// Enables or disables the repository at [url].
+  Future<void> toggleRepository(String url, bool enabled) {
+    return (_db.update(_db.repositories)..where((t) => t.url.equals(url)))
+        .write(RepositoriesCompanion(enabled: Value(enabled)));
+  }
+
+  /// Lists all registered repositories ordered by name.
+  Future<List<Repository>> listRepositories() {
+    return (_db.select(_db.repositories)
+          ..orderBy([(t) => OrderingTerm.asc(t.repoName)]))
+        .get();
+  }
+
+  /// Lists cached plugins whose parent repository and plugin entry are both
+  /// enabled, optionally filtered by [type].
+  Future<List<PluginsCacheData>> listEnabledPlugins({PluginType? type}) async {
+    final query = _db.select(_db.pluginsCache).join([
+      innerJoin(
+        _db.repositories,
+        _db.repositories.url.equalsExp(_db.pluginsCache.repoUrl),
+      ),
+    ])
+      ..where(
+        _db.repositories.enabled.equals(true) &
+            _db.pluginsCache.enabled.equals(true) &
+            (type != null
+                ? _db.pluginsCache.type.equals(type.name)
+                : const Constant(true)),
+      )
+      ..orderBy([OrderingTerm.asc(_db.pluginsCache.name)]);
+
+    final rows = await query.get();
+    return rows.map((row) => row.readTable(_db.pluginsCache)).toList();
+  }
+
+  /// Looks up a cached plugin by [pluginId].
+  Future<PluginsCacheData?> getPlugin(String pluginId) {
+    return (_db.select(_db.pluginsCache)
+          ..where((t) => t.pluginId.equals(pluginId))
+          ..limit(1))
+        .getSingleOrNull();
+  }
+
+  /// Saves user configuration overrides for `(repoUrl, pluginId)`.
+  Future<void> saveConfigOverride(
+    String repoUrl,
+    String pluginId,
+    Map<String, dynamic> overrideConfig,
+  ) {
+    return (_db.update(_db.pluginsCache)
+          ..where(
+            (t) => t.repoUrl.equals(repoUrl) & t.pluginId.equals(pluginId),
+          ))
+        .write(
+      PluginsCacheCompanion(
+        overrideConfigJson: Value(jsonEncode(overrideConfig)),
+      ),
+    );
+  }
+
+  /// Merges `defaultConfigJson` with `overrideConfigJson`, giving precedence to
+  /// override keys.
+  Map<String, dynamic> getEffectivePluginConfig(PluginsCacheData plugin) {
+    final defaults = _decodeOptionalJsonMap(plugin.defaultConfigJson);
+    final overrides = _decodeOptionalJsonMap(plugin.overrideConfigJson);
+    return {
+      ...defaults,
+      ...overrides,
+    };
+  }
+
+  Future<Map<String, String>> _downloadPluginPayloads(
+    List<PluginManifest> plugins,
+  ) async {
+    final payloads = <String, String>{};
+    for (final plugin in plugins) {
+      final response = await _dio.get<String>(
+        plugin.entryUrl,
+        options: Options(responseType: ResponseType.plain),
+      );
+      final body = response.data;
+      if (body == null) {
+        throw FormatException(
+          'Empty payload downloaded for plugin "${plugin.id}"',
+        );
+      }
+      payloads[plugin.id] = body;
+    }
+    return payloads;
+  }
+
+  Future<void> _persistRepository({
+    required String url,
+    required SourceRepo repo,
+    required String rawManifestJson,
+    required String? etag,
+    required Map<String, String> payloads,
+    required DateTime syncedAt,
+    bool? existingEnabled,
+  }) {
+    return _db.transaction(() async {
+      final currentRepo = existingEnabled == null
+          ? await (_db.select(_db.repositories)
+                ..where((t) => t.url.equals(url)))
+              .getSingleOrNull()
+          : null;
+      final repoEnabled = existingEnabled ?? currentRepo?.enabled ?? true;
+
+      final existingPlugins = await (_db.select(_db.pluginsCache)
+            ..where((t) => t.repoUrl.equals(url)))
+          .get();
+      final preservedById = {
+        for (final plugin in existingPlugins) plugin.pluginId: plugin,
+      };
+
+      await _db.into(_db.repositories).insertOnConflictUpdate(
+            RepositoriesCompanion(
+              url: Value(url),
+              repoId: Value(repo.repoId),
+              repoName: Value(repo.repoName),
+              author: Value(repo.author),
+              etag: Value(etag),
+              enabled: Value(repoEnabled),
+              lastSyncedAt: Value(syncedAt),
+              rawManifestJson: Value(rawManifestJson),
+            ),
+          );
+
+      await (_db.delete(_db.pluginsCache)..where((t) => t.repoUrl.equals(url)))
+          .go();
+
+      if (repo.plugins.isNotEmpty) {
+        await _db.batch((batch) {
+          batch.insertAll(
+            _db.pluginsCache,
+            [
+              for (final plugin in repo.plugins)
+                PluginsCacheCompanion.insert(
+                  repoUrl: url,
+                  pluginId: plugin.id,
+                  name: plugin.name,
+                  type: plugin.type.name,
+                  format: plugin.format.name,
+                  version: plugin.version,
+                  iconUrl: Value(plugin.iconUrl),
+                  entryUrl: plugin.entryUrl,
+                  scriptPayload: payloads[plugin.id]!,
+                  defaultConfigJson: jsonEncode(plugin.config),
+                  overrideConfigJson: Value(
+                    preservedById[plugin.id]?.overrideConfigJson,
+                  ),
+                  enabled: Value(preservedById[plugin.id]?.enabled ?? true),
+                ),
+            ],
+          );
+        });
+      }
+    });
+  }
+
+  Map<String, dynamic> _decodeJsonMap(dynamic raw) {
+    dynamic decoded = raw;
+    if (decoded is String) {
+      decoded = jsonDecode(decoded);
+    }
+    if (decoded is Map<String, dynamic>) {
+      return decoded;
+    }
+    if (decoded is Map) {
+      return Map<String, dynamic>.from(decoded);
+    }
+    throw const FormatException('Expected JSON object for repository manifest');
+  }
+
+  Map<String, dynamic> _decodeOptionalJsonMap(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return const {};
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is Map<String, dynamic>) {
+      return decoded;
+    }
+    if (decoded is Map) {
+      return Map<String, dynamic>.from(decoded);
+    }
+    return const {};
+  }
+}
