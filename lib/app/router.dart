@@ -1,5 +1,8 @@
 import 'package:claw_media/features/home/home_screen.dart';
+import 'package:claw_media/features/iptv/iptv_screen.dart';
 import 'package:claw_media/features/library/library_screen.dart';
+import 'package:claw_media/features/movie/movie_detail_screen.dart';
+import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/features/repositories/repositories_screen.dart';
 import 'package:claw_media/features/search/search_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
@@ -32,7 +35,7 @@ const List<AdaptiveDestination> appDestinations = [
 ];
 
 /// Provides the application's [GoRouter] graph connecting top-level adaptive
-/// shell tabs with media detail, IPTV, reader, and Playground routes.
+/// shell tabs with media detail, IPTV, player, reader, and Playground routes.
 final appRouterProvider = Provider<GoRouter>((ref) {
   return createAppRouter();
 });
@@ -99,9 +102,13 @@ GoRouter createAppRouter({String initialLocation = '/home'}) {
           final itemId = Uri.decodeComponent(
             state.pathParameters['itemId'] ?? '',
           );
-          return _RoutePlaceholderScreen(
-            title: 'Movie Detail',
-            subtitle: '$pluginId • $itemId',
+          final title = state.uri.queryParameters['title'];
+          final posterUrl = state.uri.queryParameters['posterUrl'];
+          return MovieDetailScreen(
+            pluginId: pluginId,
+            itemId: itemId,
+            title: title,
+            posterUrl: posterUrl,
           );
         },
       ),
@@ -122,9 +129,19 @@ GoRouter createAppRouter({String initialLocation = '/home'}) {
         path: '/iptv/:pluginId',
         builder: (context, state) {
           final pluginId = state.pathParameters['pluginId'] ?? '';
-          return _RoutePlaceholderScreen(
-            title: 'IPTV Player',
-            subtitle: pluginId,
+          return IptvScreen(pluginId: pluginId);
+        },
+      ),
+      GoRoute(
+        path: '/player',
+        builder: (context, state) {
+          final extra = state.extra;
+          if (extra is VideoPlayerArgs) {
+            return VideoPlayerScreen.fromArgs(extra);
+          }
+          return const _RoutePlaceholderScreen(
+            title: 'Video Player',
+            subtitle: 'No stream arguments provided',
           );
         },
       ),
