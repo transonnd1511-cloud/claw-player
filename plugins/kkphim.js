@@ -1,0 +1,213 @@
+/**
+ * KKPhim Movie Plugin for Claw Media
+ * API: https://phimapi.com
+ */
+
+function getConfig() {
+  const cfg = (typeof Claw !== 'undefined' && Claw.config) ? Claw.config : {};
+  return {
+    baseUrl: String(cfg.baseUrl || 'https://phimapi.com').replace(/\/+$/, ''),
+    imageCdn: String(cfg.imageCdn || 'https://phimimg.com').replace(/\/+$/, ''),
+    searchLimit: Number(cfg.searchLimit || 24),
+  };
+}
+
+function normalizeImageUrl(rawUrl, cdnBase) {
+  if (!rawUrl) return null;
+  const trimmed = String(rawUrl).trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  const cleanPath = trimmed.replace(/^\/+/, '');
+  return `${cdnBase}/${cleanPath}`;
+}
+
+function stripHtml(html) {
+  if (!html) return '';
+  return String(html).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+async function fetchJson(url) {
+  const res = await Claw.http.get(url, {
+    Accept: 'application/json',
+    'User-Agent': 'ClawMedia/1.0',
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`HTTP ${res.status} when requesting ${url}`);
+  }
+  return typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
+}
+
+function mapMovieItem(item, cdnBase) {
+  const subtitleParts = [];
+  if (item.year) subtitleParts.push(String(item.year));
+  if (item.episode_current) subtitleParts.push(String(item.episode_current));
+  else if (item.origin_name) subtitleParts.push(String(item.origin_name));
+
+  return {
+    id: String(item.slug || item._id),
+    title: String(item.name || item.origin_name || 'Untitled'),
+    posterUrl: normalizeImageUrl(item.poster_url || item.thumb_url, cdnBase),
+    subtitle: subtitleParts.join(' • ') || null,
+    type: 'movie',
+  };
+}
+
+async function getHome(page = 1) {
+  const { baseUrl, imageCdn } = getConfig();
+  const pageNum = Math.max(1, Number(page) || 1);
+  const url = `${baseUrl}/danh-sach/phim-moi-cap-nhat?page=${pageNum}`;
+  Claw.log('info', `KKPhim getHome page=${pageNum}`);
+
+  const data = await fetchJson(url);
+  const rawItems = Array.isArray(data.items) ? data.items : [];
+  const pagination = data.pagination || {};
+  const currentPage = Number(pagination.currentPage || pageNum);
+  const totalPages = Number(pagination.totalPages || currentPage);
+
+  return {
+    items: rawItems.map((item) => mapMovieItem(item, imageCdn)),
+    hasNext: currentPage < totalPages,
+  };
+}
+
+async function search(query, page = 1) {
+  const { baseUrl, imageCdn, searchLimit } = getConfig();
+  const q = String(query || '').trim();
+  if (!q) {
+    return { items: [], hasNext: false };
+  }
+
+  const pageNum = Math.max(1, Number(page) || 1);
+  const url =
+    `${baseUrl}/v1/api/tim-kiem?keyword=${encodeURIComponent(q)}` +
+    `&page=${pageNum}&limit=${searchLimit}`;
+  Claw.log('info', `KKPhim search query="${q}" page=${pageNum}`);
+
+  const json = await fetchJson(url);
+  const payload = json.data || {};
+  const cdnBase = String(payload.APP_DOMAIN_CDN_IMAGE || imageCdn).replace(/\/+$/, '');
+  const rawItems = Array.isArray(payload.items) ? payload.items : [];
+  const pagination = (payload.params && payload.params.pagination) || {};
+  const currentPage = Number(pagination.currentPage || pageNum);
+  const totalPages = Number(pagination.totalPages || currentPage);
+
+  return {
+    items: rawItems.map((item) => mapMovieItem(item, cdnBase)),
+    hasNext: currentPage < totalPages,
+  };
+}
+
+async function getDetail(id) {
+  const { baseUrl, imageCdn } = getConfig();
+  const slug = String(id || '').trim();
+  if (!slug) {
+    throw new Error('Movie slug is required');
+  }
+
+  const url = `${baseUrl}/phim/${encodeURIComponent(slug)}`;
+  Claw.log('info', `KKPhim getDetail slug="${slug}"`);
+
+  const json = await fetchJson(url);
+  const movie = json.movie;
+  if (!movie) {
+    throw new Error(`Movie not found for slug "${slug}"`);
+  }
+
+  const rawEpisodes = Array.isArray(json.episodes) ? json.episodes : [];
+  const servers = rawEpisodes
+    .map((srv, serverIdx) => {
+      const serverName = String(srv.server_name || `Server ${serverIdx + 1}`);
+      const serverData = Array.isArray(srv.server_data) ? srv.server_data : [];
+      const episodes = serverData
+        .filter((ep) => ep && (ep.link_m3u8 || ep.link_embed))
+        .map((ep, epIdx) => {
+          const epSlug = String(ep.slug || ep.name || epIdx);
+          return {
+            id: `${slug}::${serverIdx}::${epSlug}`,
+            name: String(ep.name || `Tập ${epIdx + 1}`),
+          };
+        });
+      return { name: serverName, episodes };
+    })
+    .filter((srv) => srv.episodes.length > 0);
+
+  const tags = [];
+  if (Array.isArray(movie.category)) {
+    for (const c of movie.category) {
+      if (c && c.name) tags.push(String(c.name));
+    }
+  }
+  if (movie.year) tags.push(String(movie.year));
+  if (movie.quality) tags.push(String(movie.quality));
+
+  return {
+    id: String(movie.slug || slug),
+    title: String(movie.name || movie.origin_name || slug),
+    posterUrl: normalizeImageUrl(movie.poster_url || movie.thumb_url, imageCdn),
+    author: Array.isArray(movie.director) && movie.director.length > 0
+      ? movie.director.filter(Boolean).join(', ')
+      : null,
+    description: stripHtml(movie.content),
+    tags,
+    servers,
+    chapters: [],
+  };
+}
+
+async function getStream(episodeId) {
+  const { baseUrl } = getConfig();
+  const raw = String(episodeId || '');
+  const parts = raw.split('::');
+  if (parts.length < 3) {
+    throw new Error(`Invalid episodeId format: "${raw}"`);
+  }
+
+  const slug = parts[0];
+  const serverIdx = Number(parts[1]);
+  const epSlug = parts.slice(2).join('::');
+
+  const url = `${baseUrl}/phim/${encodeURIComponent(slug)}`;
+  Claw.log('info', `KKPhim getStream slug="${slug}" server=${serverIdx} ep="${epSlug}"`);
+
+  const json = await fetchJson(url);
+  const movie = json.movie || {};
+  const rawEpisodes = Array.isArray(json.episodes) ? json.episodes : [];
+  const server = rawEpisodes[serverIdx];
+  if (!server || !Array.isArray(server.server_data)) {
+    throw new Error(`Server ${serverIdx} not found for "${slug}"`);
+  }
+
+  const episode = server.server_data.find(
+    (ep) => String(ep.slug || ep.name || '') === epSlug,
+  );
+  if (!episode) {
+    throw new Error(`Episode "${epSlug}" not found on server ${serverIdx}`);
+  }
+
+  const streamUrl = String(episode.link_m3u8 || '').trim();
+  if (!streamUrl) {
+    throw new Error(`No m3u8 stream available for "${epSlug}"`);
+  }
+
+  return {
+    streams: [
+      {
+        url: streamUrl,
+        quality: String(movie.quality || 'HD'),
+        headers: {
+          Referer: `${baseUrl}/`,
+        },
+        subtitles: [],
+      },
+    ],
+  };
+}
+
+module.exports = {
+  getHome,
+  search,
+  getDetail,
+  getStream,
+};
