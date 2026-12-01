@@ -9,6 +9,7 @@ import 'package:claw_media/features/playground/playground_screen.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -418,6 +419,103 @@ void main() {
         find.text('ReferenceError: foo is not defined'),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'copies error banner, Claw.log entries, and HTTP traces to clipboard',
+    (tester) async {
+      final copiedTexts = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            final args = call.arguments as Map<dynamic, dynamic>;
+            copiedTexts.add(args['text'] as String);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      fakeRuntime.onExecute = ({
+        required script,
+        required config,
+        required functionName,
+        required args,
+        required timeout,
+      }) async {
+        return PluginCallResult<dynamic>(
+          data: const {'streams': <dynamic>[]},
+          logs: [
+            PluginLogEntry(
+              level: 'error',
+              message: 'Failed to parse m3u8',
+              timestamp: DateTime.utc(2026, 12, 1, 7, 30, 5),
+            ),
+          ],
+          httpTraces: const [
+            HttpTraceEntry(
+              method: 'GET',
+              url: 'https://phimapi.com/phim/broken',
+              statusCode: 500,
+              durationMs: 88,
+              error: 'Internal Server Error',
+            ),
+          ],
+          durationMs: 90,
+        );
+      };
+
+      await tester.pumpWidget(buildPlayground());
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('playground-script-field')),
+        'module.exports = { getStream: () => ({ streams: [] }) };',
+      );
+      await tester.ensureVisible(
+        find.widgetWithText(ChoiceChip, 'getStream'),
+      );
+      await tester.tap(find.widgetWithText(ChoiceChip, 'getStream'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byKey(const Key('playground-run-button')));
+      await tester.tap(find.byKey(const Key('playground-run-button')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const Key('playground-copy-banner-button')),
+      );
+      await tester.tap(find.byKey(const Key('playground-copy-banner-button')));
+      await tester.pumpAndSettle();
+
+      expect(copiedTexts.last, contains('Schema Validation Failed: streams'));
+
+      await tester.ensureVisible(find.text('Claw.log (1)'));
+      await tester.tap(find.text('Claw.log (1)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('playground-copy-logs-button')));
+      await tester.pumpAndSettle();
+
+      expect(copiedTexts.last, contains('[ERROR]'));
+      expect(copiedTexts.last, contains('Failed to parse m3u8'));
+
+      await tester.tap(find.text('HTTP (1)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('playground-copy-http-button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        copiedTexts.last,
+        contains('GET 500 (88 ms) https://phimapi.com/phim/broken'),
+      );
+      expect(copiedTexts.last, contains('Error: Internal Server Error'));
     },
   );
 

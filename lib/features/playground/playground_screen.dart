@@ -343,6 +343,11 @@ class _PlaygroundScreenState extends ConsumerState<PlaygroundScreen> {
     );
   }
 
+  void _copyText(String text, String label) {
+    Clipboard.setData(ClipboardData(text: text));
+    _showSnack('Copied $label');
+  }
+
   Map<String, dynamic>? _parseConfigJson() {
     final raw = _configController.text.trim();
     if (raw.isEmpty) {
@@ -692,11 +697,28 @@ class _PlaygroundScreenState extends ConsumerState<PlaygroundScreen> {
             ),
             if (_sourceError != null) ...[
               const SizedBox(height: 10),
-              Text(
-                _sourceError!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: SelectableText(
+                      _sourceError!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.error,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const Key('playground-copy-source-error-button'),
+                    tooltip: 'Copy source error',
+                    onPressed: () => _copyText(_sourceError!, 'source error'),
+                    icon: Icon(
+                      Icons.copy_all_outlined,
+                      size: 18,
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ],
               ),
             ],
           ],
@@ -930,7 +952,7 @@ class _PlaygroundScreenState extends ConsumerState<PlaygroundScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                SelectableText(
                   _bannerTitle!,
                   style: theme.textTheme.titleSmall?.copyWith(
                     color: foregroundColor,
@@ -939,7 +961,7 @@ class _PlaygroundScreenState extends ConsumerState<PlaygroundScreen> {
                 ),
                 if (_bannerDetail != null && _bannerDetail!.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text(
+                  SelectableText(
                     _bannerDetail!,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: foregroundColor,
@@ -947,6 +969,21 @@ class _PlaygroundScreenState extends ConsumerState<PlaygroundScreen> {
                   ),
                 ],
               ],
+            ),
+          ),
+          IconButton(
+            key: const Key('playground-copy-banner-button'),
+            tooltip: isValid ? 'Copy status' : 'Copy error',
+            onPressed: () {
+              final text = (_bannerDetail != null && _bannerDetail!.isNotEmpty)
+                  ? '$_bannerTitle\n$_bannerDetail'
+                  : _bannerTitle!;
+              _copyText(text, isValid ? 'status' : 'error');
+            },
+            icon: Icon(
+              Icons.copy_all_outlined,
+              size: 18,
+              color: foregroundColor,
             ),
           ),
         ],
@@ -1023,10 +1060,7 @@ class _PlaygroundScreenState extends ConsumerState<PlaygroundScreen> {
           right: 8,
           child: IconButton(
             tooltip: 'Copy JSON',
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: pretty));
-              _showSnack('Copied JSON output');
-            },
+            onPressed: () => _copyText(pretty, 'JSON output'),
             icon: const Icon(Icons.copy_all_outlined, size: 18),
           ),
         ),
@@ -1046,59 +1080,80 @@ class _PlaygroundScreenState extends ConsumerState<PlaygroundScreen> {
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.all(12),
-      itemCount: logs.length,
-      separatorBuilder: (_, _) => const Divider(height: 12),
-      itemBuilder: (context, index) {
-        final entry = logs[index];
-        final upperLevel = entry.level.toUpperCase();
-        final levelColor = switch (upperLevel) {
-          'ERROR' => theme.colorScheme.error,
-          'WARN' || 'WARNING' => Colors.orange.shade700,
-          _ => theme.colorScheme.primary,
-        };
+    final formattedLogs = logs
+        .map(
+          (entry) =>
+              '[${entry.level.toUpperCase()}] ${_formatTimestamp(entry.timestamp)} ${entry.message}',
+        )
+        .join('\n');
 
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: levelColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                upperLevel,
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: levelColor,
+    return Stack(
+      children: [
+        ListView.separated(
+          padding: const EdgeInsets.fromLTRB(12, 12, 48, 12),
+          itemCount: logs.length,
+          separatorBuilder: (_, _) => const Divider(height: 12),
+          itemBuilder: (context, index) {
+            final entry = logs[index];
+            final upperLevel = entry.level.toUpperCase();
+            final levelColor = switch (upperLevel) {
+              'ERROR' => theme.colorScheme.error,
+              'WARN' || 'WARNING' => Colors.orange.shade700,
+              _ => theme.colorScheme.primary,
+            };
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: levelColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    upperLevel,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: levelColor,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              _formatTimestamp(entry.timestamp),
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontFamily: 'monospace',
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: SelectableText(
-                entry.message,
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 12.5,
+                const SizedBox(width: 8),
+                Text(
+                  _formatTimestamp(entry.timestamp),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-            ),
-          ],
-        );
-      },
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SelectableText(
+                    entry.message,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        Positioned(
+          top: 8,
+          right: 8,
+          child: IconButton(
+            key: const Key('playground-copy-logs-button'),
+            tooltip: 'Copy all logs',
+            onPressed: () => _copyText(formattedLogs, 'logs'),
+            icon: const Icon(Icons.copy_all_outlined, size: 18),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1114,83 +1169,109 @@ class _PlaygroundScreenState extends ConsumerState<PlaygroundScreen> {
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.all(12),
-      itemCount: traces.length,
-      separatorBuilder: (_, _) => const Divider(height: 12),
-      itemBuilder: (context, index) {
-        final trace = traces[index];
-        final status = trace.statusCode;
-        final isOk =
-            trace.error == null && status != null && status >= 200 && status < 400;
-        final statusColor =
-            isOk ? Colors.green.shade700 : theme.colorScheme.error;
+    final formattedTraces = traces
+        .map((trace) {
+          final statusLabel =
+              trace.statusCode != null ? '${trace.statusCode}' : 'ERR';
+          final base =
+              '${trace.method} $statusLabel (${trace.durationMs} ms) ${trace.url}';
+          return (trace.error != null && trace.error!.isNotEmpty)
+              ? '$base\nError: ${trace.error}'
+              : base;
+        })
+        .join('\n\n');
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return Stack(
+      children: [
+        ListView.separated(
+          padding: const EdgeInsets.fromLTRB(12, 12, 48, 12),
+          itemCount: traces.length,
+          separatorBuilder: (_, _) => const Divider(height: 12),
+          itemBuilder: (context, index) {
+            final trace = traces[index];
+            final status = trace.statusCode;
+            final isOk =
+                trace.error == null && status != null && status >= 200 && status < 400;
+            final statusColor =
+                isOk ? Colors.green.shade700 : theme.colorScheme.error;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    trace.method,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        trace.method,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Text(
+                      status != null ? '$status' : 'ERR',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: statusColor,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${trace.durationMs} ms',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontFamily: 'monospace',
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  status != null ? '$status' : 'ERR',
-                  style: TextStyle(
+                const SizedBox(height: 4),
+                SelectableText(
+                  trace.url,
+                  style: const TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: statusColor,
                   ),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  '${trace.durationMs} ms',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
-                    color: theme.colorScheme.onSurfaceVariant,
+                if (trace.error != null && trace.error!.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    trace.error!,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      color: theme.colorScheme.error,
+                    ),
                   ),
-                ),
+                ],
               ],
-            ),
-            const SizedBox(height: 4),
-            SelectableText(
-              trace.url,
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 12,
-              ),
-            ),
-            if (trace.error != null && trace.error!.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              SelectableText(
-                trace.error!,
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ],
-          ],
-        );
-      },
+            );
+          },
+        ),
+        Positioned(
+          top: 8,
+          right: 8,
+          child: IconButton(
+            key: const Key('playground-copy-http-button'),
+            tooltip: 'Copy HTTP traces',
+            onPressed: () => _copyText(formattedTraces, 'HTTP traces'),
+            icon: const Icon(Icons.copy_all_outlined, size: 18),
+          ),
+        ),
+      ],
     );
   }
 }
