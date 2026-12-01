@@ -54,20 +54,38 @@ function mapMovieItem(item, cdnBase) {
   };
 }
 
-async function getHome(page = 1) {
+async function getCategories() {
+  return [
+    { id: 'danh-sach/phim-moi-cap-nhat', name: 'Mới cập nhật' },
+    { id: 'v1/api/danh-sach/phim-bo', name: 'Phim Bộ' },
+    { id: 'v1/api/danh-sach/phim-le', name: 'Phim Lẻ' },
+    { id: 'v1/api/danh-sach/hoat-hinh', name: 'Hoạt Hình' },
+    { id: 'v1/api/danh-sach/tv-shows', name: 'TV Shows' },
+    { id: 'v1/api/the-loai/hanh-dong', name: 'Hành Động' },
+    { id: 'v1/api/the-loai/tinh-cam', name: 'Tình Cảm' },
+    { id: 'v1/api/the-loai/kinh-di', name: 'Kinh Dị' },
+  ];
+}
+
+async function getHome(page = 1, categoryId = 'danh-sach/phim-moi-cap-nhat') {
   const { baseUrl, imageCdn } = getConfig();
   const pageNum = Math.max(1, Number(page) || 1);
-  const url = `${baseUrl}/danh-sach/phim-moi-cap-nhat?page=${pageNum}`;
-  Claw.log('info', `KKPhim getHome page=${pageNum}`);
+  const path = String(categoryId || 'danh-sach/phim-moi-cap-nhat').replace(/^\/+/, '');
+  const url = `${baseUrl}/${path}?page=${pageNum}`;
+  Claw.log('info', `KKPhim getHome category="${path}" page=${pageNum}`);
 
-  const data = await fetchJson(url);
-  const rawItems = Array.isArray(data.items) ? data.items : [];
-  const pagination = data.pagination || {};
+  const json = await fetchJson(url);
+  // /danh-sach/phim-moi-cap-nhat returns { items, pagination } at root,
+  // while /v1/api/* returns { data: { items, params: { pagination }, APP_DOMAIN_CDN_IMAGE } }.
+  const payload = (json && json.data && Array.isArray(json.data.items)) ? json.data : json;
+  const cdnBase = String((payload && payload.APP_DOMAIN_CDN_IMAGE) || imageCdn).replace(/\/+$/, '');
+  const rawItems = Array.isArray(payload && payload.items) ? payload.items : [];
+  const pagination = (payload && (payload.pagination || (payload.params && payload.params.pagination))) || {};
   const currentPage = Number(pagination.currentPage || pageNum);
   const totalPages = Number(pagination.totalPages || currentPage);
 
   return {
-    items: rawItems.map((item) => mapMovieItem(item, imageCdn)),
+    items: rawItems.map((item) => mapMovieItem(item, cdnBase)),
     hasNext: currentPage < totalPages,
   };
 }
@@ -206,6 +224,7 @@ async function getStream(episodeId) {
 }
 
 module.exports = {
+  getCategories,
   getHome,
   search,
   getDetail,
