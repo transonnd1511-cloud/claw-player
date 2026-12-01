@@ -432,6 +432,90 @@ https://stream.example/vtv1.m3u8
       expect(jsCalls[3].functionName, 'getStream');
       expect(jsCalls[3].args, ['ep-1']);
     });
+
+    test('getCategories returns parsed categories when exported (List or Map) and getHome passes categoryId', () async {
+      jsHandler = (call, rt) {
+        switch (call.functionName) {
+          case 'getCategories':
+            return [
+              {'id': 'phim-bo', 'name': 'Phim Bộ'},
+              {'id': 'phim-le', 'name': 'Phim Lẻ'},
+            ];
+          case 'getHome':
+            return {
+              'items': [
+                {'id': 'm10', 'title': 'Filtered Movie'},
+              ],
+              'hasNext': false,
+            };
+          default:
+            throw StateError('Unexpected function: ${call.functionName}');
+        }
+      };
+
+      final listCategories = await repository.getCategories('movie-js');
+      expect(listCategories, hasLength(2));
+      expect(listCategories[0].id, 'phim-bo');
+      expect(listCategories[0].name, 'Phim Bộ');
+      expect(listCategories[1].id, 'phim-le');
+
+      jsHandler = (call, rt) => {
+            'categories': [
+              {'id': 'anime', 'name': 'Anime'},
+            ],
+          };
+      final mapCategories = await repository.getCategories('movie-js');
+      expect(mapCategories, hasLength(1));
+      expect(mapCategories.single.id, 'anime');
+      expect(mapCategories.single.name, 'Anime');
+
+      jsHandler = (call, rt) => {
+            'items': [
+              {'id': 'm10', 'title': 'Filtered Movie'},
+            ],
+            'hasNext': false,
+          };
+      final home = await repository.getHome(
+        'movie-js',
+        page: 1,
+        categoryId: 'phim-bo',
+      );
+      expect(home.items.single.id, 'm10');
+      expect(jsCalls.last.functionName, 'getHome');
+      expect(jsCalls.last.args, [1, 'phim-bo']);
+    });
+
+    test('getCategories returns empty list when not exported or returns null', () async {
+      jsHandler = (call, rt) => JsEvalResult(
+            jsonEncode({
+              '__clawOk': false,
+              'error': 'Plugin function "getCategories" is not exported.',
+            }),
+            null,
+          );
+      expect(await repository.getCategories('movie-js'), isEmpty);
+
+      jsHandler = (call, rt) => JsEvalResult(
+            jsonEncode({
+              '__clawOk': false,
+              'error': 'TypeError: target.getCategories is not a function',
+            }),
+            null,
+          );
+      expect(await repository.getCategories('movie-js'), isEmpty);
+
+      jsHandler = (call, rt) => JsEvalResult(
+            jsonEncode({
+              '__clawOk': false,
+              'error': 'ReferenceError: getCategories is undefined',
+            }),
+            null,
+          );
+      expect(await repository.getCategories('movie-js'), isEmpty);
+
+      jsHandler = (call, rt) => null;
+      expect(await repository.getCategories('movie-js'), isEmpty);
+    });
   });
 
   group('Comic & Novel JS plugin dispatch', () {

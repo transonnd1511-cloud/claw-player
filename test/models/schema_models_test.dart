@@ -76,6 +76,38 @@ void main() {
         throwsA(isA<SchemaValidationException>()),
       );
     });
+
+    test('MediaCategory parses List, { categories }, null, and round-trips toJson', () {
+      final single = MediaCategory.fromJson({
+        'id': 'phim-bo',
+        'name': 'Phim Bộ',
+      });
+      expect(single.id, 'phim-bo');
+      expect(single.name, 'Phim Bộ');
+      expect(MediaCategory.fromJson(single.toJson()).id, 'phim-bo');
+
+      final fromList = MediaCategory.listFromPayload([
+        {'id': 'phim-bo', 'name': 'Phim Bộ'},
+        {'id': 'phim-le', 'name': 'Phim Lẻ'},
+      ]);
+      expect(fromList, hasLength(2));
+      expect(fromList[1].name, 'Phim Lẻ');
+
+      final fromMap = MediaCategory.listFromPayload({
+        'categories': [
+          {'id': 'anime', 'name': 'Anime'},
+        ],
+      });
+      expect(fromMap, hasLength(1));
+      expect(fromMap.single.id, 'anime');
+
+      expect(MediaCategory.listFromPayload(null), isEmpty);
+
+      expect(
+        () => MediaCategory.listFromPayload([{'id': 'only-id'}]),
+        throwsA(isA<SchemaValidationException>()),
+      );
+    });
   });
 
   group('MediaDetail, EpisodeServer, Episode, Chapter', () {

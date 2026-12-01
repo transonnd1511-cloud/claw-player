@@ -39,9 +39,16 @@ class _FakePluginRepository implements PluginRepository {
   }
 
   @override
-  Future<PagedMediaResult> getHome(String pluginId, {int page = 1}) {
+  Future<PagedMediaResult> getHome(
+    String pluginId, {
+    int page = 1,
+    String? categoryId,
+  }) {
     throw UnimplementedError('getHome not stubbed');
   }
+
+  @override
+  Future<List<MediaCategory>> getCategories(String pluginId) async => const [];
 
   @override
   Future<StreamResult> getStream(String pluginId, String episodeId) {

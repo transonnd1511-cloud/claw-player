@@ -925,6 +925,11 @@ function validateComicImage(json, prefix) {
   optionalStringMap(json, 'headers', { prefix });
 }
 
+function validateMediaCategory(json, prefix) {
+  requireString(json, 'id', { prefix });
+  requireString(json, 'name', { prefix });
+}
+
 function validateIptvChannel(json, prefix) {
   requireString(json, 'id', { prefix });
   requireString(json, 'name', { prefix });
@@ -947,6 +952,20 @@ export function validateOutputSchema(functionName, data) {
       parseModelList(root, 'items', validateMediaItem);
       optionalBool(root, 'hasNext', { defaultValue: false });
       return 'PagedMediaResult';
+    }
+    case 'getCategories': {
+      if (Array.isArray(data)) {
+        for (let i = 0; i < data.length; i++) {
+          validateMediaCategory(
+            asJsonMap(data[i], `categories[${i}]`),
+            `categories[${i}]`,
+          );
+        }
+        return 'MediaCategory[]';
+      }
+      const root = asJsonMap(data, 'root');
+      parseModelList(root, 'categories', validateMediaCategory);
+      return 'MediaCategory[]';
     }
     case 'getDetail': {
       const root = asJsonMap(data, 'root');

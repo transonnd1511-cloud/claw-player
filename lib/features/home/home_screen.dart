@@ -35,6 +35,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _hasNext = false;
   List<MediaItem> _items = const [];
   List<IptvChannel> _channels = const [];
+  List<MediaCategory> _categories = const [];
+  String? _selectedCategoryId;
   bool _updateBannerDismissed = false;
 
   static const _typeLabels = <PluginType, String>{
@@ -52,6 +54,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _selectedType = type;
       _items = const [];
       _channels = const [];
+      _categories = const [];
+      _selectedCategoryId = null;
       _error = null;
       _currentPage = 1;
       _hasNext = false;
@@ -77,7 +81,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _ensureLoaded(PluginsCacheData? activePlugin) {
     if (activePlugin == null) {
-      if (_loadedPluginId != null || _items.isNotEmpty || _channels.isNotEmpty) {
+      if (_loadedPluginId != null ||
+          _items.isNotEmpty ||
+          _channels.isNotEmpty ||
+          _categories.isNotEmpty ||
+          _selectedCategoryId != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           setState(() {
@@ -85,6 +93,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             _loadedType = _selectedType;
             _items = const [];
             _channels = const [];
+            _categories = const [];
+            _selectedCategoryId = null;
             _error = null;
             _hasNext = false;
           });
@@ -105,6 +115,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _loadInitial(PluginsCacheData plugin) async {
+    final isSamePlugin =
+        _loadedPluginId == plugin.pluginId && _loadedType == _selectedType;
     setState(() {
       _loadedPluginId = plugin.pluginId;
       _loadedType = _selectedType;
@@ -114,6 +126,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _hasNext = false;
       _items = const [];
       _channels = const [];
+      if (!isSamePlugin) {
+        _categories = const [];
+        _selectedCategoryId = null;
+      }
     });
 
     try {
@@ -122,11 +138,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         final channels = await repo.getChannels(plugin.pluginId);
         if (!mounted || _loadedPluginId != plugin.pluginId) return;
         setState(() {
+          _categories = const [];
+          _selectedCategoryId = null;
           _channels = channels;
           _isLoading = false;
         });
       } else {
-        final pageResult = await repo.getHome(plugin.pluginId, page: 1);
+        List<MediaCategory> categories;
+        try {
+          categories = await repo.getCategories(plugin.pluginId);
+        } catch (_) {
+          categories = const [];
+        }
+        if (!mounted || _loadedPluginId != plugin.pluginId) return;
+
+        final hasExistingSelection = _selectedCategoryId != null &&
+            categories.any((c) => c.id == _selectedCategoryId);
+        final effectiveCategoryId = categories.isEmpty
+            ? null
+            : (hasExistingSelection ? _selectedCategoryId : categories.first.id);
+
+        if (_categories != categories ||
+            _selectedCategoryId != effectiveCategoryId) {
+          setState(() {
+            _categories = categories;
+            _selectedCategoryId = effectiveCategoryId;
+          });
+        }
+
+        final pageResult = await repo.getHome(
+          plugin.pluginId,
+          page: 1,
+          categoryId: effectiveCategoryId,
+        );
         if (!mounted || _loadedPluginId != plugin.pluginId) return;
         setState(() {
           _items = pageResult.items;
@@ -143,18 +187,68 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
+  Future<void> _selectCategory(
+    PluginsCacheData plugin,
+    MediaCategory category,
+  ) async {
+    if (_selectedCategoryId == category.id && !_isLoading && _error == null) {
+      return;
+    }
+
+    setState(() {
+      _selectedCategoryId = category.id;
+      _isLoading = true;
+      _isLoadingMore = false;
+      _error = null;
+      _currentPage = 1;
+      _hasNext = false;
+      _items = const [];
+    });
+
+    try {
+      final pageResult = await ref
+          .read(pluginRepositoryProvider)
+          .getHome(plugin.pluginId, page: 1, categoryId: category.id);
+      if (!mounted ||
+          _loadedPluginId != plugin.pluginId ||
+          _selectedCategoryId != category.id) {
+        return;
+      }
+      setState(() {
+        _items = pageResult.items;
+        _hasNext = pageResult.hasNext;
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted ||
+          _loadedPluginId != plugin.pluginId ||
+          _selectedCategoryId != category.id) {
+        return;
+      }
+      setState(() {
+        _error = error;
+        _isLoading = false;
+      });
+    }
+  }
+
   Future<void> _loadMore(PluginsCacheData plugin) async {
     if (_isLoadingMore || !_hasNext || _selectedType == PluginType.iptv) {
       return;
     }
 
     final nextPage = _currentPage + 1;
+    final categoryId = _selectedCategoryId;
     setState(() => _isLoadingMore = true);
     try {
       final result = await ref
           .read(pluginRepositoryProvider)
-          .getHome(plugin.pluginId, page: nextPage);
-      if (!mounted || _loadedPluginId != plugin.pluginId) return;
+          .getHome(plugin.pluginId, page: nextPage, categoryId: categoryId);
+      if (!mounted ||
+          _loadedPluginId != plugin.pluginId ||
+          _selectedCategoryId != categoryId) {
+        return;
+      }
       setState(() {
         _currentPage = nextPage;
         _items = [..._items, ...result.items];
@@ -162,7 +256,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         _isLoadingMore = false;
       });
     } catch (error) {
-      if (!mounted || _loadedPluginId != plugin.pluginId) return;
+      if (!mounted ||
+          _loadedPluginId != plugin.pluginId ||
+          _selectedCategoryId != categoryId) {
+        return;
+      }
       setState(() => _isLoadingMore = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to load page $nextPage: $error')),
@@ -228,6 +326,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       setState(() {
         _selectedPluginByType[_selectedType] = selectedId;
         _loadedPluginId = null;
+        _categories = const [];
+        _selectedCategoryId = null;
       });
       final match = plugins.firstWhere((p) => p.pluginId == selectedId);
       await _loadInitial(match);
@@ -299,6 +399,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ],
             ),
           ),
+          if (activePlugin != null &&
+              _selectedType != PluginType.iptv &&
+              _categories.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Row(
+                children: [
+                  for (final cat in _categories) ...[
+                    ChoiceChip(
+                      label: Text(cat.name),
+                      selected: _selectedCategoryId == cat.id,
+                      onSelected: (_) => _selectCategory(activePlugin, cat),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+            ),
           const Divider(height: 1),
           Expanded(
             child: pluginsAsync.when(

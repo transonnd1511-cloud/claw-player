@@ -39,6 +39,49 @@ class MediaItem {
       };
 }
 
+class MediaCategory {
+  const MediaCategory({
+    required this.id,
+    required this.name,
+  });
+
+  factory MediaCategory.fromJson(Map<String, dynamic> json) =>
+      _fromJson(json, '');
+
+  static MediaCategory _fromJson(Map<String, dynamic> json, String prefix) {
+    return MediaCategory(
+      id: requireString(json, 'id', prefix: prefix),
+      name: requireString(json, 'name', prefix: prefix),
+    );
+  }
+
+  static List<MediaCategory> listFromPayload(dynamic raw) {
+    if (raw == null) {
+      return const [];
+    }
+    if (raw is List) {
+      return List<MediaCategory>.unmodifiable([
+        for (var i = 0; i < raw.length; i++)
+          _fromJson(asJsonMap(raw[i], 'categories[$i]'), 'categories[$i]'),
+      ]);
+    }
+    final root = asJsonMap(raw, 'root');
+    return parseModelList(
+      root,
+      'categories',
+      _fromJson,
+    );
+  }
+
+  final String id;
+  final String name;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+      };
+}
+
 class PagedMediaResult {
   const PagedMediaResult({
     required this.items,

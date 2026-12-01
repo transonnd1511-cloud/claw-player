@@ -38,14 +38,62 @@ class PluginRepository {
   final RepoManagerService _repoManager;
   final JsPluginRuntime _jsRuntime;
 
-  /// Fetches the home listing for [pluginId] at [page].
-  Future<PagedMediaResult> getHome(String pluginId, {int page = 1}) {
+  /// Fetches the home listing for [pluginId] at [page], optionally filtered by
+  /// [categoryId].
+  Future<PagedMediaResult> getHome(
+    String pluginId, {
+    int page = 1,
+    String? categoryId,
+  }) {
     return _executeJsModel(
       pluginId: pluginId,
       functionName: 'getHome',
-      args: [page],
+      args: [page, ?categoryId],
       parse: (data) => PagedMediaResult.fromJson(asJsonMap(data, 'root')),
     );
+  }
+
+  /// Fetches optional category tabs for [pluginId] from JS plugins.
+  ///
+  /// Gracefully returns an empty list if the plugin is non-JS, does not export
+  /// `getCategories`, or returns `null`.
+  Future<List<MediaCategory>> getCategories(String pluginId) async {
+    const functionName = 'getCategories';
+    try {
+      final plugin = await _requirePlugin(pluginId, functionName);
+      if (plugin.format != 'js') {
+        return const [];
+      }
+      return await _executeJsWithPlugin(
+        plugin: plugin,
+        functionName: functionName,
+        args: const [],
+        parse: MediaCategory.listFromPayload,
+      );
+    } on PluginExecutionException catch (error) {
+      if (error.cause is PluginRuntimeException &&
+          _isMissingExportError(error.message)) {
+        return const [];
+      }
+      rethrow;
+    } catch (error) {
+      if (error is PluginRuntimeException &&
+          _isMissingExportError(error.message)) {
+        return const [];
+      }
+      throw _wrapError(
+        pluginId: pluginId,
+        functionName: functionName,
+        error: error,
+      );
+    }
+  }
+
+  bool _isMissingExportError(String message) {
+    final lower = message.toLowerCase();
+    return lower.contains('not exported') ||
+        lower.contains('not a function') ||
+        lower.contains('undefined');
   }
 
   /// Searches [pluginId] for [query] at [page].

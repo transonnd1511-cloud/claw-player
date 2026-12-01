@@ -333,4 +333,28 @@ describe('devtools/cli/claw-test.mjs & templates', () => {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('validates getCategories output in both Array and { categories } formats', () => {
+    assert.equal(
+      validateOutputSchema('getCategories', [
+        { id: 'phim-bo', name: 'Phim Bộ' },
+        { id: 'phim-le', name: 'Phim Lẻ' },
+      ]),
+      'MediaCategory[]',
+    );
+    assert.equal(
+      validateOutputSchema('getCategories', {
+        categories: [{ id: 'anime', name: 'Anime' }],
+      }),
+      'MediaCategory[]',
+    );
+    assert.throws(
+      () => validateOutputSchema('getCategories', [{ id: 'phim-bo' }]),
+      /name/,
+    );
+    assert.throws(
+      () => validateOutputSchema('getCategories', { items: [] }),
+      /categories/,
+    );
+  });
 });
