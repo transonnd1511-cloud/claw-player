@@ -6,6 +6,7 @@ import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/home/home_sections_view.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
+import 'package:claw_media/shared/adaptive_ui/plugin_logo_avatar.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:flutter/services.dart';
@@ -431,18 +432,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                         for (final plugin in grouped[type]!)
                           ListTile(
-                            leading: Icon(
-                              plugin.pluginId == activePlugin.pluginId
-                                  ? Icons.check_circle
-                                  : mediaFallbackIconForType(plugin.type),
-                              color: plugin.pluginId == activePlugin.pluginId
-                                  ? theme.colorScheme.primary
-                                  : null,
+                            leading: PluginLogoAvatar(
+                              iconUrl: plugin.iconUrl,
+                              type: plugin.type,
+                              size: 36,
+                              borderRadius: 8,
+                              highlighted:
+                                  plugin.pluginId == activePlugin.pluginId,
                             ),
                             title: Text(plugin.name),
                             subtitle: Text(
                               '${plugin.format.toUpperCase()} • v${plugin.version}',
                             ),
+                            trailing: plugin.pluginId == activePlugin.pluginId
+                                ? Icon(
+                                    Icons.check_circle,
+                                    color: theme.colorScheme.primary,
+                                  )
+                                : null,
                             onTap: () => Navigator.of(sheetContext)
                                 .pop(plugin.pluginId),
                           ),
@@ -880,10 +887,12 @@ class _ActiveSourceHeader extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
-              Icon(
-                mediaFallbackIconForType(plugin.type),
-                size: 20,
-                color: theme.colorScheme.primary,
+              PluginLogoAvatar(
+                iconUrl: plugin.iconUrl,
+                type: plugin.type,
+                size: 28,
+                borderRadius: 7,
+                highlighted: true,
               ),
               const SizedBox(width: 10),
               Expanded(

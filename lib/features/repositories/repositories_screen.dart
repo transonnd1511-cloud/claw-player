@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/shared/adaptive_ui/plugin_logo_avatar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -562,16 +563,12 @@ class _ActiveSourceCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  CircleAvatar(
-                    backgroundColor: isActive
-                        ? theme.colorScheme.primaryContainer
-                        : theme.colorScheme.surfaceContainerHighest,
-                    child: Icon(
-                      _iconForPluginType(plugin.type),
-                      color: isActive
-                          ? theme.colorScheme.onPrimaryContainer
-                          : null,
-                    ),
+                  PluginLogoAvatar(
+                    iconUrl: plugin.iconUrl,
+                    type: plugin.type,
+                    size: 42,
+                    borderRadius: 10,
+                    highlighted: isActive,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -782,8 +779,11 @@ class _RepositoryTile extends ConsumerWidget {
                 children: [
                   for (final plugin in plugins)
                     ListTile(
-                      leading: CircleAvatar(
-                        child: Icon(_iconForPluginType(plugin.type)),
+                      leading: PluginLogoAvatar(
+                        iconUrl: plugin.iconUrl,
+                        type: plugin.type,
+                        size: 36,
+                        borderRadius: 8,
                       ),
                       title: Text(plugin.name),
                       subtitle: Text(
@@ -812,21 +812,6 @@ class _RepositoryTile extends ConsumerWidget {
         ],
       ),
     );
-  }
-}
-
-IconData _iconForPluginType(String type) {
-  switch (type) {
-    case 'movie':
-      return Icons.movie_outlined;
-    case 'comic':
-      return Icons.menu_book_outlined;
-    case 'novel':
-      return Icons.auto_stories_outlined;
-    case 'iptv':
-      return Icons.live_tv_outlined;
-    default:
-      return Icons.extension_outlined;
   }
 }
 
