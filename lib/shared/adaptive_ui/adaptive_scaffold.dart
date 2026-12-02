@@ -74,6 +74,21 @@ class AdaptiveScaffold extends StatelessWidget {
               selectedIndex: selectedIndex,
               onDestinationSelected: onDestinationSelected,
               labelType: NavigationRailLabelType.all,
+              leading: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
+                    'assets/logo/claw-media-logo.png',
+                    width: 38,
+                    height: 38,
+                    errorBuilder: (_, _, _) => const Icon(
+                      Icons.play_circle_filled,
+                      size: 32,
+                    ),
+                  ),
+                ),
+              ),
               destinations: [
                 for (final destination in destinations)
                   NavigationRailDestination(

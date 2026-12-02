@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Claw Media App Logo">
+  <defs>
+    <!-- Dark App Icon Background Gradient -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#191F2B"/>
+      <stop offset="100%" stop-color="#0E1219"/>
+    </linearGradient>
+
+    <!-- Primary Brand Gradient (Orange -> Magenta -> Violet) -->
+    <linearGradient id="brandGrad" x1="18%" y1="18%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#FF6B2B"/>
+      <stop offset="48%" stop-color="#E82A73"/>
+      <stop offset="100%" stop-color="#7B3FE4"/>
+    </linearGradient>
+
+    <!-- Secondary Book Pages Gradient -->
+    <linearGradient id="bookGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#D9297D"/>
+      <stop offset="100%" stop-color="#753CE2"/>
+    </linearGradient>
+
+    <!-- Subtle Soft Glow behind the emblem -->
+    <radialGradient id="ambientGlow" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#E82A73" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0E1219" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- App Icon Rounded Square Background -->
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+  <circle cx="256" cy="256" r="220" fill="url(#ambientGlow)"/>
+
+  <!-- Main Logo Mark Group -->
+  <g id="claw-media-mark">
+    <!-- 1. Three Geometric Claw Slashes -->
+    <!-- Top-left claw -->
+    <path d="M 118 276 L 194 164 L 274 98 L 222 184 L 156 244 Z" fill="url(#brandGrad)"/>
+
+    <!-- Center main claw -->
+    <path d="M 112 396 L 210 244 L 386 96 L 276 264 L 166 364 Z" fill="url(#brandGrad)"/>
+
+    <!-- Bottom-right claw -->
+    <path d="M 218 408 L 298 292 L 408 186 L 348 290 L 258 378 Z" fill="url(#brandGrad)"/>
+
+    <!-- 2. Open Book (Bottom-Right, integrated cleanly with dark negative-space separation) -->
+    <!-- Dark cutout backing for book so it reads crisply over claws -->
+    <path d="M 216 320
+             C 242 308, 274 310, 294 328
+             C 314 304, 348 298, 378 304
+             L 378 214
+             C 348 208, 314 214, 294 238
+             C 274 220, 242 218, 216 230 Z"
+          fill="#12161F" stroke="#12161F" stroke-width="18" stroke-linejoin="round"/>
+
+    <!-- Left Open Page -->
+    <path d="M 212 318
+             C 242 304, 274 308, 292 326
+             L 292 246
+             C 272 232, 244 230, 212 242 Z"
+          fill="url(#bookGrad)"/>
+
+    <!-- Right Open Page (Front Sheet) -->
+    <path d="M 302 326
+             C 320 308, 346 302, 370 306
+             L 370 218
+             C 346 214, 320 220, 302 238 Z"
+          fill="url(#bookGrad)"/>
+
+    <!-- Layered Book Page Edge 1 -->
+    <path d="M 314 334
+             C 332 320, 356 315, 382 319
+             L 382 232"
+          fill="none" stroke="url(#bookGrad)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Layered Book Page Edge 2 -->
+    <path d="M 326 344
+             C 344 332, 366 328, 394 331
+             L 394 246"
+          fill="none" stroke="#7B3FE4" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- 3. Play Button Triangle (Interlocking foreground focal point) -->
+    <!-- Bold dark cutout frame for Play icon -->
+    <path d="M 188 164 L 326 250 L 188 336 Z"
+          fill="#12161F" stroke="#12161F" stroke-width="28" stroke-linejoin="round"/>
+
+    <!-- Vibrant Inner Play Triangle -->
+    <path d="M 206 194 L 296 250 L 206 306 Z"
+          fill="url(#brandGrad)" stroke="url(#brandGrad)" stroke-width="8" stroke-linejoin="round"/>
+  </g>
+</svg>
