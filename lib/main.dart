@@ -22,71 +22,76 @@ class ClawMediaApp extends ConsumerWidget {
   const ClawMediaApp({super.key});
 
   static ThemeData buildTheme() {
+    const primaryAccent = Color(0xFFB85C7E);
+    const selectedFill = Color(0xFF9E4767);
+    const secondaryAccent = Color(0xFF6F63B6);
+    const tertiaryAccent = Color(0xFFC98A5B);
+
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFFE82A73),
+      seedColor: primaryAccent,
       brightness: Brightness.dark,
     ).copyWith(
-      primary: const Color(0xFFE82A73),
-      secondary: const Color(0xFF7B3FE4),
-      tertiary: const Color(0xFFFF6B2B),
+      primary: primaryAccent,
+      secondary: secondaryAccent,
+      tertiary: tertiaryAccent,
     );
-    final navIndicatorColor = const Color(0xFFE82A73).withValues(alpha: 0.22);
+    final navIndicatorColor = primaryAccent.withValues(alpha: 0.18);
 
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: const Color(0xFF0E1219),
+      scaffoldBackgroundColor: const Color(0xFF0F141C),
       cardTheme: CardThemeData(
-        color: const Color(0xFF171D28),
+        color: const Color(0xFF18202C),
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
         ),
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFF0E1219),
+        backgroundColor: Color(0xFF0F141C),
         surfaceTintColor: Colors.transparent,
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: const Color(0xFF121722),
+        backgroundColor: const Color(0xFF131924),
         indicatorColor: navIndicatorColor,
       ),
       navigationRailTheme: NavigationRailThemeData(
-        backgroundColor: const Color(0xFF121722),
+        backgroundColor: const Color(0xFF131924),
         indicatorColor: navIndicatorColor,
       ),
       chipTheme: ChipThemeData(
         showCheckmark: false,
-        backgroundColor: const Color(0xFF1A2230),
-        selectedColor: const Color(0xFFE82A73),
-        secondarySelectedColor: const Color(0xFF7B3FE4),
-        disabledColor: const Color(0xFF141923),
+        backgroundColor: const Color(0xFF1E2736),
+        selectedColor: selectedFill,
+        secondarySelectedColor: secondaryAccent,
+        disabledColor: const Color(0xFF151B26),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         labelStyle: const TextStyle(
-          color: Color(0xFFD0D7E5),
+          color: Color(0xFFCBD5E1),
           fontSize: 13,
           fontWeight: FontWeight.w500,
         ),
         secondaryLabelStyle: const TextStyle(
-          color: Colors.white,
+          color: Color(0xFFF8FAFC),
           fontSize: 13,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w600,
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
         ),
         side: WidgetStateBorderSide.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return const BorderSide(color: Color(0xFFFF6B2B), width: 1.2);
+            return const BorderSide(color: Color(0xFFC97A97), width: 1.0);
           }
-          return const BorderSide(color: Color(0xFF2B3548));
+          return const BorderSide(color: Color(0xFF2C374B));
         }),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFFE82A73),
-          foregroundColor: Colors.white,
+          backgroundColor: selectedFill,
+          foregroundColor: const Color(0xFFF8FAFC),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
@@ -96,8 +101,8 @@ class ClawMediaApp extends ConsumerWidget {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFFE2E8F0),
-          side: const BorderSide(color: Color(0xFF33405A)),
+          foregroundColor: const Color(0xFFD6DEE9),
+          side: const BorderSide(color: Color(0xFF313D53)),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
