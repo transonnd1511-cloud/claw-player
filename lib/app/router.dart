@@ -1,4 +1,6 @@
+import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/features/home/home_screen.dart';
+import 'package:claw_media/features/home/source_picker_sheet.dart';
 import 'package:claw_media/features/iptv/iptv_screen.dart';
 import 'package:claw_media/features/library/library_screen.dart';
 import 'package:claw_media/features/movie/movie_detail_screen.dart';
@@ -11,6 +13,7 @@ import 'package:claw_media/features/repositories/repositories_screen.dart';
 import 'package:claw_media/features/search/search_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
+import 'package:claw_media/shared/adaptive_ui/plugin_logo_avatar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -190,6 +193,56 @@ class _AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tvOverride = ref.watch(tvModeProvider);
+    final enabledPlugins =
+        ref.watch(enabledPluginsProvider(null)).valueOrNull ?? const [];
+    final activePlugin = ref.watch(activePluginProvider).valueOrNull;
+
+    Widget? railSourceSwitcher;
+    if (activePlugin != null && enabledPlugins.isNotEmpty) {
+      railSourceSwitcher = Tooltip(
+        message: 'Đổi nguồn (${activePlugin.name})',
+        child: InkWell(
+          key: const Key('shell-source-switcher'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => showSourcePickerSheet(
+            context: context,
+            ref: ref,
+            plugins: enabledPlugins,
+            activePlugin: activePlugin,
+            onManageSources: () => navigationShell.goBranch(3),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PluginLogoAvatar(
+                  iconUrl: activePlugin.iconUrl,
+                  type: activePlugin.type,
+                  size: 34,
+                  borderRadius: 9,
+                  highlighted: true,
+                ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  width: 64,
+                  child: Text(
+                    activePlugin.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontSize: 10,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return AdaptiveScaffold(
       selectedIndex: navigationShell.currentIndex,
       onDestinationSelected: (index) {
@@ -200,6 +253,7 @@ class _AppShell extends ConsumerWidget {
       },
       destinations: appDestinations,
       isTvOverride: tvOverride ? true : null,
+      railTrailing: railSourceSwitcher,
       body: navigationShell,
     );
   }

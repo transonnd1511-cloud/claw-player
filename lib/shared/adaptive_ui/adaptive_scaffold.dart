@@ -15,6 +15,29 @@ class AdaptiveDestination {
   final IconData selectedIcon;
 }
 
+/// Exposes whether the current [AdaptiveScaffold] renders a source switcher
+/// inside its left [NavigationRail].
+class AdaptiveScaffoldScope extends InheritedWidget {
+  const AdaptiveScaffoldScope({
+    super.key,
+    required this.hasRailSourceSwitcher,
+    required super.child,
+  });
+
+  final bool hasRailSourceSwitcher;
+
+  static bool hasRailSwitcher(BuildContext context) {
+    return context
+            .dependOnInheritedWidgetOfExactType<AdaptiveScaffoldScope>()
+            ?.hasRailSourceSwitcher ??
+        false;
+  }
+
+  @override
+  bool updateShouldNotify(AdaptiveScaffoldScope oldWidget) =>
+      hasRailSourceSwitcher != oldWidget.hasRailSourceSwitcher;
+}
+
 /// Adaptive top-level scaffold switching between a Material 3 [NavigationBar]
 /// on mobile and a keyboard/D-pad friendly [NavigationRail] on desktop and TV.
 class AdaptiveScaffold extends StatelessWidget {
@@ -27,6 +50,7 @@ class AdaptiveScaffold extends StatelessWidget {
     this.floatingActionButton,
     this.appBar,
     this.isTvOverride,
+    this.railTrailing,
   });
 
   final int selectedIndex;
@@ -36,6 +60,7 @@ class AdaptiveScaffold extends StatelessWidget {
   final Widget? floatingActionButton;
   final PreferredSizeWidget? appBar;
   final bool? isTvOverride;
+  final Widget? railTrailing;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +114,17 @@ class AdaptiveScaffold extends StatelessWidget {
                   ),
                 ),
               ),
+              trailing: railTrailing != null
+                  ? Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: railTrailing!,
+                        ),
+                      ),
+                    )
+                  : null,
               destinations: [
                 for (final destination in destinations)
                   NavigationRailDestination(
@@ -101,8 +137,11 @@ class AdaptiveScaffold extends StatelessWidget {
           ),
           const VerticalDivider(width: 1, thickness: 1),
           Expanded(
-            child: FocusTraversalGroup(
-              child: body,
+            child: AdaptiveScaffoldScope(
+              hasRailSourceSwitcher: railTrailing != null,
+              child: FocusTraversalGroup(
+                child: body,
+              ),
             ),
           ),
         ],

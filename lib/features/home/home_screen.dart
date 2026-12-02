@@ -4,7 +4,9 @@ import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/home/home_sections_view.dart';
+import 'package:claw_media/features/home/source_picker_sheet.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
+import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/adaptive_ui/plugin_logo_avatar.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
@@ -377,100 +379,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _openSourceSelector(
     List<PluginsCacheData> plugins,
     PluginsCacheData activePlugin,
-  ) async {
-    final grouped = <PluginType, List<PluginsCacheData>>{
-      for (final type in PluginType.values) type: [],
-    };
-    for (final plugin in plugins) {
-      grouped[_parsePluginType(plugin.type)]!.add(plugin);
-    }
-
-    final result = await showModalBottomSheet<String>(
+  ) {
+    return showSourcePickerSheet(
       context: context,
-      builder: (sheetContext) {
-        final theme = Theme.of(sheetContext);
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Chọn nguồn phát',
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: () {
-                        Navigator.of(sheetContext).pop('__manage_sources__');
-                      },
-                      icon: const Icon(Icons.tune, size: 18),
-                      label: const Text('Manage Sources'),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final type in PluginType.values)
-                      if (grouped[type]!.isNotEmpty) ...[
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                          child: Text(
-                            _typeLabels[type]!,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: theme.colorScheme.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        for (final plugin in grouped[type]!)
-                          ListTile(
-                            leading: PluginLogoAvatar(
-                              iconUrl: plugin.iconUrl,
-                              type: plugin.type,
-                              size: 36,
-                              borderRadius: 8,
-                              highlighted:
-                                  plugin.pluginId == activePlugin.pluginId,
-                            ),
-                            title: Text(plugin.name),
-                            subtitle: Text(
-                              '${plugin.format.toUpperCase()} • v${plugin.version}',
-                            ),
-                            trailing: plugin.pluginId == activePlugin.pluginId
-                                ? Icon(
-                                    Icons.check_circle,
-                                    color: theme.colorScheme.primary,
-                                  )
-                                : null,
-                            onTap: () => Navigator.of(sheetContext)
-                                .pop(plugin.pluginId),
-                          ),
-                      ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      ref: ref,
+      plugins: plugins,
+      activePlugin: activePlugin,
+      onManageSources: _goToSources,
     );
-
-    if (result == '__manage_sources__') {
-      _goToSources();
-      return;
-    }
-
-    if (result != null && result != activePlugin.pluginId) {
-      ref.read(activePluginIdProvider.notifier).state = result;
-    }
   }
 
   void _navigate(String location) {
@@ -519,9 +435,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
               orElse: () => const SizedBox.shrink(),
             ),
-          if (activePlugin != null)
+          if (activePlugin != null &&
+              !AdaptiveScaffoldScope.hasRailSwitcher(context))
             _ActiveSourceHeader(
-              key: const Key('home-active-source-header'),
+              pillKey: const Key('home-active-source-header'),
               plugin: activePlugin,
               typeLabel: _typeLabelFor(activePlugin.type),
               onTap: () => _openSourceSelector(
@@ -866,12 +783,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
 class _ActiveSourceHeader extends StatelessWidget {
   const _ActiveSourceHeader({
-    super.key,
+    this.pillKey,
     required this.plugin,
     required this.typeLabel,
     required this.onTap,
   });
 
+  final Key? pillKey;
   final PluginsCacheData plugin;
   final String typeLabel;
   final VoidCallback onTap;
@@ -879,75 +797,71 @@ class _ActiveSourceHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surfaceContainerLow,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: [
-              PluginLogoAvatar(
-                iconUrl: plugin.iconUrl,
-                type: plugin.type,
-                size: 28,
-                borderRadius: 7,
-                highlighted: true,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        plugin.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.secondaryContainer,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        typeLabel,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSecondaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Row(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Material(
+          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: pillKey,
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(6, 5, 10, 5),
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    'Đổi nguồn',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.primary,
+                  PluginLogoAvatar(
+                    iconUrl: plugin.iconUrl,
+                    type: plugin.type,
+                    size: 24,
+                    borderRadius: 12,
+                    highlighted: true,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      plugin.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.secondaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      typeLabel,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSecondaryContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 4),
                   Icon(
-                    Icons.swap_horiz,
-                    size: 18,
-                    color: theme.colorScheme.primary,
+                    Icons.expand_more,
+                    size: 16,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),
