@@ -320,7 +320,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       final player = widget.playerFactory?.call() ?? mk.Player();
       final controller = widget.videoControllerFactory != null
           ? widget.videoControllerFactory!(player)
-          : mkv.VideoController(player);
+          : mkv.VideoController(
+              player,
+              configuration: mkv.VideoControllerConfiguration(
+                enableHardwareAcceleration:
+                    defaultTargetPlatform != TargetPlatform.linux,
+              ),
+            );
       _player = player;
       _videoController = controller;
 
@@ -416,8 +422,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         await player.open(mk.Media(source.url, httpHeaders: source.headers));
         if (resumeAt != null && resumeAt > Duration.zero) {
           await player.seek(resumeAt);
-        } else if (_pendingInitialSeek && widget.initialPositionSeconds > 0) {
-          await player.seek(Duration(seconds: widget.initialPositionSeconds));
         }
 
         if (_playbackSpeed != 1.0) {
