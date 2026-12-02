@@ -203,6 +203,44 @@ void main() {
       expect(adapter.requests, isEmpty);
     });
 
+    test('bypasses If-None-Match and re-downloads scripts when lockVersion is true', () async {
+      var scriptBody = 'module.exports = { v: 1 };';
+
+      adapter.handler = (options) async {
+        switch (options.uri.toString()) {
+          case repoUrl:
+            return _jsonResponse(
+              {
+                ...buildManifest(includeIptv: false),
+                'lockVersion': true,
+              },
+              headers: {
+                'etag': ['"etag-locked"'],
+              },
+            );
+          case movieScriptUrl:
+            return _textResponse(scriptBody);
+          default:
+            throw StateError('Unexpected URL: ${options.uri}');
+        }
+      };
+
+      await service.addRepository(repoUrl);
+      scriptBody = 'module.exports = { v: 2 };';
+      adapter.requests.clear();
+
+      await service.syncRepository(repoUrl);
+
+      final repoReq = adapter.requests.firstWhere(
+        (r) => r.uri.toString() == repoUrl,
+      );
+      expect(repoReq.headers.containsKey('If-None-Match'), isFalse);
+      expect(repoReq.headers['Cache-Control'], 'no-cache');
+
+      final updatedPlugin = await service.getPlugin('demo-movie');
+      expect(updatedPlugin?.scriptPayload, 'module.exports = { v: 2 };');
+    });
+
     test('sends If-None-Match and preserves cache on 304 Not Modified', () async {
       const initialScript = 'module.exports = { version: 1 };';
 

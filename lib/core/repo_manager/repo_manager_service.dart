@@ -4,6 +4,7 @@ import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 /// Manages source repositories, ETag-cached manifest synchronization, cached
 /// plugin payloads, and per-plugin config overrides.
@@ -43,6 +44,22 @@ class RepoManagerService {
   /// cache or overrides. When [forceRefresh] is `true`, bypasses `If-None-Match`
   /// and re-downloads all plugin scripts. On `200`, refreshes manifest, ETag,
   /// and payloads while preserving existing `overrideConfigJson`.
+  bool _isEnvVersionLocked() {
+    const defineFlag = String.fromEnvironment('LOCK_PLUGIN_VERSION');
+    if (defineFlag.isNotEmpty) {
+      return defineFlag.toLowerCase() == 'true';
+    }
+    try {
+      if (dotenv.isInitialized) {
+        return (dotenv.env['LOCK_PLUGIN_VERSION'] ?? '').toLowerCase() ==
+            'true';
+      }
+    } catch (_) {
+      // Ignore dotenv errors in isolated test runs.
+    }
+    return false;
+  }
+
   Future<SourceRepo?> syncRepository(
     String url, {
     bool forceRefresh = false,
@@ -54,10 +71,26 @@ class RepoManagerService {
       return null;
     }
 
+    var cachedLockVersion = false;
+    try {
+      final cachedRepo = SourceRepo.fromJson(
+        _decodeJsonMap(existing.rawManifestJson),
+        sourceUrl: url,
+      );
+      cachedLockVersion = cachedRepo.lockVersion;
+    } catch (_) {
+      cachedLockVersion = false;
+    }
+
+    final effectiveForce =
+        forceRefresh || _isEnvVersionLocked() || cachedLockVersion;
+
     final headers = <String, dynamic>{
-      if (!forceRefresh && existing.etag != null && existing.etag!.isNotEmpty)
+      if (!effectiveForce &&
+          existing.etag != null &&
+          existing.etag!.isNotEmpty)
         'If-None-Match': existing.etag!,
-      if (forceRefresh) 'Cache-Control': 'no-cache',
+      if (effectiveForce) 'Cache-Control': 'no-cache',
     };
 
     final response = await _dio.get<dynamic>(
@@ -81,7 +114,10 @@ class RepoManagerService {
     final jsonMap = _decodeJsonMap(response.data);
     final repo = SourceRepo.fromJson(jsonMap, sourceUrl: url);
     final newEtag = response.headers.value('etag');
-    final payloads = await _downloadPluginPayloads(repo.plugins);
+    final payloads = await _downloadPluginPayloads(
+      repo.plugins,
+      bypassCache: effectiveForce || repo.lockVersion,
+    );
 
     await _persistRepository(
       url: url,
@@ -177,13 +213,19 @@ class RepoManagerService {
   }
 
   Future<Map<String, String>> _downloadPluginPayloads(
-    List<PluginManifest> plugins,
-  ) async {
+    List<PluginManifest> plugins, {
+    bool bypassCache = false,
+  }) async {
     final payloads = <String, String>{};
     for (final plugin in plugins) {
       final response = await _dio.get<String>(
         plugin.entryUrl,
-        options: Options(responseType: ResponseType.plain),
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: bypassCache
+              ? const <String, dynamic>{'Cache-Control': 'no-cache'}
+              : null,
+        ),
       );
       final body = response.data;
       if (body == null) {

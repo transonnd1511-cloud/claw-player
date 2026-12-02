@@ -103,6 +103,7 @@ class SourceRepo {
     required this.repoId,
     required this.repoName,
     this.author,
+    this.lockVersion = false,
     required this.sourceUrl,
     required this.plugins,
   });
@@ -127,6 +128,7 @@ class SourceRepo {
       repoId: requireString(json, 'repoId'),
       repoName: requireString(json, 'repoName'),
       author: optionalString(json, 'author'),
+      lockVersion: optionalBool(json, 'lockVersion'),
       sourceUrl: resolvedSourceUrl,
       plugins: parseModelList(json, 'plugins', PluginManifest._fromJson),
     );
@@ -136,6 +138,7 @@ class SourceRepo {
   final String repoId;
   final String repoName;
   final String? author;
+  final bool lockVersion;
   final String sourceUrl;
   final List<PluginManifest> plugins;
 
@@ -144,6 +147,7 @@ class SourceRepo {
         'repoId': repoId,
         'repoName': repoName,
         if (author != null) 'author': author,
+        if (lockVersion) 'lockVersion': lockVersion,
         if (sourceUrl.isNotEmpty) 'sourceUrl': sourceUrl,
         'plugins': plugins.map((p) => p.toJson()).toList(),
       };
