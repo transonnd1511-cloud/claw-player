@@ -194,6 +194,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   bool _isPlaying = false;
   bool _isBuffering = false;
   bool _isSwitchingEpisode = false;
+  bool _isOpeningMedia = false;
   bool _pendingInitialSeek = false;
   bool _isLocked = false;
   bool _isFullscreen = false;
@@ -383,13 +384,26 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     }
   }
 
-  Future<void> _openCurrentMedia({Duration? resumeAt}) async {
+  Future<void> _openCurrentMedia({
+    Duration? resumeAt,
+    bool stopBeforeOpen = false,
+  }) async {
     final player = _player;
     if (player == null) return;
 
-    setState(() => _playbackError = null);
+    setState(() {
+      _playbackError = null;
+      _isOpeningMedia = true;
+    });
 
     try {
+      if (stopBeforeOpen) {
+        try {
+          await player.stop();
+        } catch (_) {
+          // Ignore stop errors on uninitialized/mocked players.
+        }
+      }
       if (_isIptv) {
         final channel = _activeChannel;
         if (channel == null) return;
@@ -433,6 +447,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     } catch (error) {
       if (mounted) {
         setState(() => _playbackError = error.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isOpeningMedia = false);
       }
     }
   }
@@ -633,7 +651,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         _pendingInitialSeek = false;
         _isSwitchingEpisode = false;
       });
-      await _openCurrentMedia();
+      await _openCurrentMedia(stopBeforeOpen: true);
       await _saveHistory(invalidateProvider: true);
     } catch (error) {
       if (!mounted) return;
@@ -1204,6 +1222,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       fit: StackFit.expand,
       children: [
         surface,
+        if (_isSwitchingEpisode || _isOpeningMedia)
+          const ColoredBox(color: Colors.black),
         if (_brightness < 1.0)
           IgnorePointer(
             child: Container(
