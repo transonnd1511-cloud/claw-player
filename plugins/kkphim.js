@@ -28,6 +28,24 @@ function stripHtml(html) {
   return String(html).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+function extractRating(item) {
+  const imdbScore = Number(item && item.imdb && item.imdb.vote_average);
+  if (Number.isFinite(imdbScore) && imdbScore > 0) {
+    return {
+      rating: Math.round(imdbScore * 10) / 10,
+      ratingSource: 'IMDb',
+    };
+  }
+  const tmdbScore = Number(item && item.tmdb && item.tmdb.vote_average);
+  if (Number.isFinite(tmdbScore) && tmdbScore > 0) {
+    return {
+      rating: Math.round(tmdbScore * 10) / 10,
+      ratingSource: 'TMDB',
+    };
+  }
+  return { rating: null, ratingSource: null };
+}
+
 async function fetchJson(url) {
   const res = await Claw.http.get(url, {
     Accept: 'application/json',
@@ -45,38 +63,68 @@ function mapMovieItem(item, cdnBase) {
   if (item.episode_current) subtitleParts.push(String(item.episode_current));
   else if (item.origin_name) subtitleParts.push(String(item.origin_name));
 
+  const { rating, ratingSource } = extractRating(item);
+  const badge = item.quality ? String(item.quality).trim() : null;
+
   return {
     id: String(item.slug || item._id),
     title: String(item.name || item.origin_name || 'Untitled'),
     posterUrl: normalizeImageUrl(item.poster_url || item.thumb_url, cdnBase),
     subtitle: subtitleParts.join(' • ') || null,
     type: 'movie',
+    rating,
+    ratingSource,
+    badge: badge && badge.length > 0 ? badge : null,
   };
 }
 
 async function getCategories() {
-  return [
+  const { baseUrl } = getConfig();
+  const categories = [
     { id: 'danh-sach/phim-moi-cap-nhat', name: 'Mới cập nhật' },
+    {
+      id: 'v1/api/danh-sach/phim-le?sort_field=tmdb.vote_average&sort_type=desc',
+      name: 'Top Phim Lẻ',
+    },
+    {
+      id: 'v1/api/danh-sach/phim-bo?sort_field=tmdb.vote_average&sort_type=desc',
+      name: 'Top Phim Bộ',
+    },
     { id: 'v1/api/danh-sach/phim-bo', name: 'Phim Bộ' },
     { id: 'v1/api/danh-sach/phim-le', name: 'Phim Lẻ' },
     { id: 'v1/api/danh-sach/hoat-hinh', name: 'Hoạt Hình' },
     { id: 'v1/api/danh-sach/tv-shows', name: 'TV Shows' },
-    { id: 'v1/api/the-loai/hanh-dong', name: 'Hành Động' },
-    { id: 'v1/api/the-loai/tinh-cam', name: 'Tình Cảm' },
-    { id: 'v1/api/the-loai/kinh-di', name: 'Kinh Dị' },
   ];
+
+  try {
+    const json = await fetchJson(`${baseUrl}/the-loai`);
+    const genres = (json && json.data && Array.isArray(json.data.items))
+      ? json.data.items
+      : (Array.isArray(json) ? json : []);
+    for (const g of genres) {
+      if (g && g.slug && g.name) {
+        categories.push({
+          id: `v1/api/the-loai/${g.slug}`,
+          name: String(g.name),
+        });
+      }
+    }
+  } catch (err) {
+    Claw.log('warn', `Failed to load dynamic genres: ${err.message || err}`);
+  }
+
+  return categories;
 }
 
 async function getHome(page = 1, categoryId = 'danh-sach/phim-moi-cap-nhat') {
   const { baseUrl, imageCdn } = getConfig();
   const pageNum = Math.max(1, Number(page) || 1);
   const path = String(categoryId || 'danh-sach/phim-moi-cap-nhat').replace(/^\/+/, '');
-  const url = `${baseUrl}/${path}?page=${pageNum}`;
+  const sep = path.includes('?') ? '&' : '?';
+  const url = `${baseUrl}/${path}${sep}page=${pageNum}`;
   Claw.log('info', `KKPhim getHome category="${path}" page=${pageNum}`);
 
   const json = await fetchJson(url);
-  // /danh-sach/phim-moi-cap-nhat returns { items, pagination } at root,
-  // while /v1/api/* returns { data: { items, params: { pagination }, APP_DOMAIN_CDN_IMAGE } }.
   const payload = (json && json.data && Array.isArray(json.data.items)) ? json.data : json;
   const cdnBase = String((payload && payload.APP_DOMAIN_CDN_IMAGE) || imageCdn).replace(/\/+$/, '');
   const rawItems = Array.isArray(payload && payload.items) ? payload.items : [];
@@ -160,6 +208,8 @@ async function getDetail(id) {
   if (movie.year) tags.push(String(movie.year));
   if (movie.quality) tags.push(String(movie.quality));
 
+  const { rating, ratingSource } = extractRating(movie);
+
   return {
     id: String(movie.slug || slug),
     title: String(movie.name || movie.origin_name || slug),
@@ -169,6 +219,8 @@ async function getDetail(id) {
       : null,
     description: stripHtml(movie.content),
     tags,
+    rating,
+    ratingSource,
     servers,
     chapters: [],
   };
