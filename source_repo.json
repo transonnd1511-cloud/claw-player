@@ -8,7 +8,7 @@
       "id": "kkphim-movie",
       "name": "KKPhim",
       "type": "movie",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "iconUrl": "https://phimimg.com/uploads/logo.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/kkphim.js",
