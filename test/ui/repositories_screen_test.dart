@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 typedef _MockHandler = Future<ResponseBody> Function(RequestOptions options);
@@ -94,6 +95,53 @@ void main() {
     };
   }
 
+  Map<String, dynamic> buildMultiTypeManifest() {
+    return {
+      'schemaVersion': 1,
+      'repoId': 'multi-type-sources',
+      'repoName': 'All Media Repo',
+      'author': 'claw-dev',
+      'plugins': [
+        {
+          'id': 'alpha-movie',
+          'name': 'Alpha Movie',
+          'type': 'movie',
+          'version': '1.0.0',
+          'format': 'js',
+          'entryUrl': 'https://example.com/plugins/alpha_movie.js',
+          'config': {'baseUrl': 'https://movie.example.com'},
+        },
+        {
+          'id': 'beta-comic',
+          'name': 'Beta Comic',
+          'type': 'comic',
+          'version': '1.1.0',
+          'format': 'js',
+          'entryUrl': 'https://example.com/plugins/beta_comic.js',
+          'config': {'baseUrl': 'https://comic.example.com'},
+        },
+        {
+          'id': 'gamma-novel',
+          'name': 'Gamma Novel',
+          'type': 'novel',
+          'version': '1.2.0',
+          'format': 'js',
+          'entryUrl': 'https://example.com/plugins/gamma_novel.js',
+          'config': {'baseUrl': 'https://novel.example.com'},
+        },
+        {
+          'id': 'delta-iptv',
+          'name': 'Delta IPTV',
+          'type': 'iptv',
+          'version': '2.0.0',
+          'format': 'm3u',
+          'entryUrl': 'https://example.com/plugins/delta.m3u',
+          'config': <String, dynamic>{},
+        },
+      ],
+    };
+  }
+
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     dio = Dio();
@@ -121,6 +169,41 @@ void main() {
     );
   }
 
+  Widget buildRouterTestApp({required List<String> navigatedRoutes}) {
+    final router = GoRouter(
+      initialLocation: '/sources',
+      routes: [
+        GoRoute(
+          path: '/sources',
+          builder: (context, state) => const RepositoriesScreen(),
+        ),
+        GoRoute(
+          path: '/home',
+          builder: (context, state) {
+            navigatedRoutes.add('/home');
+            return const Scaffold(body: Text('Home Route'));
+          },
+        ),
+        GoRoute(
+          path: '/playground',
+          builder: (context, state) {
+            final route = state.uri.toString();
+            navigatedRoutes.add(route);
+            return Scaffold(body: Text('Playground Route: $route'));
+          },
+        ),
+      ],
+    );
+
+    return ProviderScope(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        dioProvider.overrideWithValue(dio),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    );
+  }
+
   testWidgets('adds source_repo.json URL, toggles, syncs, edits config, and deletes', (
     tester,
   ) async {
@@ -143,6 +226,13 @@ void main() {
     };
 
     await tester.pumpWidget(buildTestApp());
+    await tester.pumpAndSettle();
+
+    // Active Sources tab shows empty guidance when no repositories exist yet.
+    expect(find.text('Chưa có nguồn nào đang bật'), findsOneWidget);
+
+    // Switch to Repositories tab.
+    await tester.tap(find.text('Repositories'));
     await tester.pumpAndSettle();
 
     expect(find.text('No source repositories added yet'), findsOneWidget);
@@ -202,4 +292,118 @@ void main() {
     expect(find.text('Community Sources v2'), findsNothing);
     expect(find.text('No source repositories added yet'), findsOneWidget);
   });
+
+  testWidgets(
+    'filters active sources by content type chips, supports config/debug actions, and selecting a plugin updates activePluginIdProvider and navigates to /home',
+    (tester) async {
+      adapter.handler = (options) async {
+        final uri = options.uri.toString();
+        if (uri == repoUrl) {
+          return _jsonResponse(buildMultiTypeManifest());
+        }
+        return _textResponse('module.exports = {};');
+      };
+
+      final navigatedRoutes = <String>[];
+      await tester.pumpWidget(buildRouterTestApp(navigatedRoutes: navigatedRoutes));
+      await tester.pumpAndSettle();
+
+      // Switch to Repositories tab and add multi-type repository.
+      await tester.tap(find.text('Repositories'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, repoUrl);
+      await tester.tap(find.text('Add Repo URL'));
+      await tester.pumpAndSettle();
+
+      // Switch back to Danh sách nguồn tab.
+      await tester.tap(find.text('Danh sách nguồn'));
+      await tester.pumpAndSettle();
+
+      // Visible active source cards appear under 'Tất cả'.
+      expect(find.widgetWithText(ChoiceChip, 'Tất cả'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Movie'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Comic'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Novel'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'IPTV'), findsOneWidget);
+
+      expect(
+        find.byKey(const Key('active-source-card-alpha-movie')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('active-source-card-beta-comic')),
+        findsOneWidget,
+      );
+
+      // First alphabetically (Alpha Movie) is active by default.
+      expect(find.text('Đang dùng'), findsOneWidget);
+
+      // Filter by Movie.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Movie'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('active-source-card-alpha-movie')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('active-source-card-beta-comic')),
+        findsNothing,
+      );
+
+      // Filter by Novel.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Novel'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('active-source-card-gamma-novel')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('active-source-card-alpha-movie')),
+        findsNothing,
+      );
+
+      // Filter by Comic.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Comic'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('active-source-card-beta-comic')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('active-source-card-gamma-novel')),
+        findsNothing,
+      );
+
+      // Cài đặt button opens Edit Config dialog from Active Sources card.
+      await tester.tap(find.text('Cài đặt'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Config: Beta Comic'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      // Filter by IPTV.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'IPTV'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('active-source-card-delta-iptv')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('active-source-card-beta-comic')),
+        findsNothing,
+      );
+
+      // Select Delta IPTV via 'Dùng nguồn này' button.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(RepositoriesScreen)),
+      );
+      await tester.tap(find.text('Dùng nguồn này'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(activePluginIdProvider), 'delta-iptv');
+      expect(navigatedRoutes, ['/home']);
+      expect(find.text('Home Route'), findsOneWidget);
+    },
+  );
 }

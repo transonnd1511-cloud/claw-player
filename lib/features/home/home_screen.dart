@@ -4,6 +4,7 @@ import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/home/home_sections_view.dart';
+import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
 import 'package:claw_media/shared/models/media_models.dart';
@@ -12,10 +13,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Unified home feed with content-type tabs (`Movie`, `Comic`, `Novel`, `IPTV`),
-/// active plugin source switcher, sectioned explore view, responsive
-/// `TvFocusCard` grid, pagination, startup update banner, and fault-isolated
-/// error recovery.
+/// Unified viewing screen driven by [activePluginProvider]: displays a compact
+/// active-source header with quick source switcher, plugin category chips,
+/// sectioned `Khám phá` layout or paginated media grid, and inline IPTV channel
+/// browser when the active source is IPTV.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -26,20 +27,20 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   static const String _exploreCategoryId = '__explore__';
 
-  PluginType _selectedType = PluginType.movie;
-  final Map<PluginType, String> _selectedPluginByType = {};
+  final TextEditingController _iptvSearchController = TextEditingController();
 
   bool _isLoading = false;
   bool _isLoadingMore = false;
   String? _loadedPluginId;
   String? _loadedPluginFingerprint;
-  PluginType? _loadedType;
   Object? _error;
 
   int _currentPage = 1;
   bool _hasNext = false;
   List<MediaItem> _items = const [];
   List<IptvChannel> _channels = const [];
+  String _selectedIptvGroup = 'All';
+  String _iptvSearchQuery = '';
   List<MediaSection> _sections = const [];
   List<MediaCategory> _categories = const [];
   String? _selectedCategoryId;
@@ -52,42 +53,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     PluginType.iptv: 'IPTV',
   };
 
-  void _selectType(PluginType type) {
-    if (_selectedType == type) {
-      return;
-    }
-    setState(() {
-      _selectedType = type;
-      _items = const [];
-      _channels = const [];
-      _sections = const [];
-      _categories = const [];
-      _selectedCategoryId = null;
-      _error = null;
-      _currentPage = 1;
-      _hasNext = false;
-      _loadedPluginId = null;
-      _loadedType = null;
-    });
+  @override
+  void dispose() {
+    _iptvSearchController.dispose();
+    super.dispose();
   }
 
-  PluginsCacheData? _resolveActivePlugin(List<PluginsCacheData> plugins) {
-    if (plugins.isEmpty) {
-      return null;
-    }
-    final preferredId = _selectedPluginByType[_selectedType];
-    if (preferredId != null) {
-      for (final plugin in plugins) {
-        if (plugin.pluginId == preferredId) {
-          return plugin;
-        }
+  PluginType _parsePluginType(String rawType) {
+    for (final value in PluginType.values) {
+      if (value.name == rawType) {
+        return value;
       }
     }
-    return plugins.first;
+    return PluginType.movie;
+  }
+
+  String _typeLabelFor(String rawType) {
+    return _typeLabels[_parsePluginType(rawType)] ?? rawType.toUpperCase();
   }
 
   String _pluginFingerprint(PluginsCacheData plugin) {
-    return '${plugin.version}:${plugin.scriptPayload.hashCode}:${plugin.overrideConfigJson ?? ''}';
+    return '${plugin.version}:${plugin.type}:${plugin.scriptPayload.hashCode}:${plugin.overrideConfigJson ?? ''}';
   }
 
   void _ensureLoaded(PluginsCacheData? activePlugin) {
@@ -100,12 +86,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _selectedCategoryId != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
+          _iptvSearchController.clear();
           setState(() {
             _loadedPluginId = null;
             _loadedPluginFingerprint = null;
-            _loadedType = _selectedType;
             _items = const [];
             _channels = const [];
+            _selectedIptvGroup = 'All';
+            _iptvSearchQuery = '';
             _sections = const [];
             _categories = const [];
             _selectedCategoryId = null;
@@ -119,8 +107,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     final fingerprint = _pluginFingerprint(activePlugin);
     if (_loadedPluginId == activePlugin.pluginId &&
-        _loadedPluginFingerprint == fingerprint &&
-        _loadedType == _selectedType) {
+        _loadedPluginFingerprint == fingerprint) {
       return;
     }
 
@@ -131,12 +118,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _loadInitial(PluginsCacheData plugin) async {
-    final isSamePlugin =
-        _loadedPluginId == plugin.pluginId && _loadedType == _selectedType;
+    final isSamePlugin = _loadedPluginId == plugin.pluginId;
+    if (!isSamePlugin) {
+      _iptvSearchController.clear();
+    }
     setState(() {
       _loadedPluginId = plugin.pluginId;
       _loadedPluginFingerprint = _pluginFingerprint(plugin);
-      _loadedType = _selectedType;
       _isLoading = true;
       _error = null;
       _currentPage = 1;
@@ -144,6 +132,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _items = const [];
       _channels = const [];
       if (!isSamePlugin) {
+        _selectedIptvGroup = 'All';
+        _iptvSearchQuery = '';
         _sections = const [];
         _categories = const [];
         _selectedCategoryId = null;
@@ -152,7 +142,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     try {
       final repo = ref.read(pluginRepositoryProvider);
-      if (_selectedType == PluginType.iptv) {
+      if (plugin.type == PluginType.iptv.name) {
         final channels = await repo.getChannels(plugin.pluginId);
         if (!mounted || _loadedPluginId != plugin.pluginId) return;
         setState(() {
@@ -160,6 +150,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _categories = const [];
           _selectedCategoryId = null;
           _channels = channels;
+          _selectedIptvGroup = 'All';
           _isLoading = false;
         });
       } else {
@@ -293,7 +284,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _loadMore(PluginsCacheData plugin) async {
-    if (_isLoadingMore || !_hasNext || _selectedType == PluginType.iptv) {
+    if (_isLoadingMore ||
+        !_hasNext ||
+        plugin.type == PluginType.iptv.name) {
       return;
     }
 
@@ -328,52 +321,133 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
+  List<String> get _iptvGroups {
+    final seen = <String>{};
+    final groups = <String>['All'];
+    for (final channel in _channels) {
+      final group = channel.group.trim();
+      if (group.isNotEmpty && seen.add(group)) {
+        groups.add(group);
+      }
+    }
+    return groups;
+  }
+
+  List<IptvChannel> get _filteredIptvChannels {
+    final query = _iptvSearchQuery.trim().toLowerCase();
+    return _channels.where((channel) {
+      final matchesGroup = _selectedIptvGroup == 'All' ||
+          channel.group.trim() == _selectedIptvGroup;
+      if (!matchesGroup) return false;
+      if (query.isEmpty) return true;
+      return channel.name.toLowerCase().contains(query) ||
+          channel.group.toLowerCase().contains(query);
+    }).toList();
+  }
+
+  Future<void> _openIptvChannel(
+    PluginsCacheData activePlugin,
+    List<IptvChannel> channels,
+    int index,
+  ) async {
+    if (index < 0 || index >= channels.length) return;
+    final channel = channels[index];
+    final args = VideoPlayerArgs(
+      title: channel.name,
+      channels: channels,
+      initialIndex: index,
+      pluginId: activePlugin.pluginId,
+      itemId: channel.id,
+      mediaType: 'iptv',
+    );
+
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      await router.push('/player', extra: args);
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => VideoPlayerScreen.fromArgs(args),
+        ),
+      );
+    }
+  }
+
   Future<void> _openSourceSelector(
     List<PluginsCacheData> plugins,
-    PluginsCacheData? activePlugin,
+    PluginsCacheData activePlugin,
   ) async {
-    final selectedId = await showModalBottomSheet<String>(
+    final grouped = <PluginType, List<PluginsCacheData>>{
+      for (final type in PluginType.values) type: [],
+    };
+    for (final plugin in plugins) {
+      grouped[_parsePluginType(plugin.type)]!.add(plugin);
+    }
+
+    final result = await showModalBottomSheet<String>(
       context: context,
       builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
                 child: Row(
                   children: [
-                    Text(
-                      'Select ${_typeLabels[_selectedType]} Source',
-                      style: Theme.of(sheetContext).textTheme.titleMedium,
+                    Expanded(
+                      child: Text(
+                        'Chọn nguồn phát',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop('__manage_sources__');
+                      },
+                      icon: const Icon(Icons.tune, size: 18),
+                      label: const Text('Manage Sources'),
                     ),
                   ],
                 ),
               ),
               const Divider(height: 1),
               Flexible(
-                child: ListView.builder(
+                child: ListView(
                   shrinkWrap: true,
-                  itemCount: plugins.length,
-                  itemBuilder: (context, index) {
-                    final plugin = plugins[index];
-                    final isSelected = plugin.pluginId == activePlugin?.pluginId;
-                    return ListTile(
-                      leading: Icon(
-                        isSelected
-                            ? Icons.check_circle
-                            : Icons.extension_outlined,
-                        color: isSelected
-                            ? Theme.of(context).colorScheme.primary
-                            : null,
-                      ),
-                      title: Text(plugin.name),
-                      subtitle: Text(
-                        '${plugin.format.toUpperCase()} • v${plugin.version}',
-                      ),
-                      onTap: () => Navigator.of(sheetContext).pop(plugin.pluginId),
-                    );
-                  },
+                  children: [
+                    for (final type in PluginType.values)
+                      if (grouped[type]!.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                          child: Text(
+                            _typeLabels[type]!,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        for (final plugin in grouped[type]!)
+                          ListTile(
+                            leading: Icon(
+                              plugin.pluginId == activePlugin.pluginId
+                                  ? Icons.check_circle
+                                  : mediaFallbackIconForType(plugin.type),
+                              color: plugin.pluginId == activePlugin.pluginId
+                                  ? theme.colorScheme.primary
+                                  : null,
+                            ),
+                            title: Text(plugin.name),
+                            subtitle: Text(
+                              '${plugin.format.toUpperCase()} • v${plugin.version}',
+                            ),
+                            onTap: () => Navigator.of(sheetContext)
+                                .pop(plugin.pluginId),
+                          ),
+                      ],
+                  ],
                 ),
               ),
             ],
@@ -382,16 +456,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       },
     );
 
-    if (selectedId != null && selectedId != activePlugin?.pluginId) {
-      setState(() {
-        _selectedPluginByType[_selectedType] = selectedId;
-        _loadedPluginId = null;
-        _sections = const [];
-        _categories = const [];
-        _selectedCategoryId = null;
-      });
-      final match = plugins.firstWhere((p) => p.pluginId == selectedId);
-      await _loadInitial(match);
+    if (result == '__manage_sources__') {
+      _goToSources();
+      return;
+    }
+
+    if (result != null && result != activePlugin.pluginId) {
+      ref.read(activePluginIdProvider.notifier).state = result;
     }
   }
 
@@ -400,35 +471,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _goToSources() {
-    final router = GoRouter.maybeOf(context);
-    router?.go('/sources');
+    GoRouter.maybeOf(context)?.go('/sources');
   }
 
   @override
   Widget build(BuildContext context) {
-    final pluginsAsync = ref.watch(enabledPluginsProvider(_selectedType));
+    final activePluginAsync = ref.watch(activePluginProvider);
+    final allPlugins =
+        ref.watch(enabledPluginsProvider(null)).valueOrNull ??
+            const <PluginsCacheData>[];
     final updateAsync = ref.watch(appUpdateCheckProvider);
-    final plugins = pluginsAsync.valueOrNull ?? const <PluginsCacheData>[];
-    final activePlugin = _resolveActivePlugin(plugins);
+    final activePlugin = activePluginAsync.valueOrNull;
 
-    if (pluginsAsync.hasValue) {
+    if (activePluginAsync.hasValue) {
       _ensureLoaded(activePlugin);
     }
+
+    final isSwitchingPlugin =
+        activePlugin != null && _loadedPluginId != activePlugin.pluginId;
+    final showCategoryChips = activePlugin != null &&
+        !isSwitchingPlugin &&
+        activePlugin.type != PluginType.iptv.name &&
+        (_sections.isNotEmpty || _categories.isNotEmpty);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Claw Media'),
-        actions: [
-          if (activePlugin != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: OutlinedButton.icon(
-                onPressed: () => _openSourceSelector(plugins, activePlugin),
-                icon: const Icon(Icons.swap_horiz, size: 18),
-                label: Text(activePlugin.name),
-              ),
-            ),
-        ],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -444,28 +512,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
               orElse: () => const SizedBox.shrink(),
             ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: [
-                for (final type in PluginType.values) ...[
-                  ChoiceChip(
-                    label: Text(_typeLabels[type]!),
-                    selected: _selectedType == type,
-                    onSelected: (_) => _selectType(type),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-              ],
+          if (activePlugin != null)
+            _ActiveSourceHeader(
+              key: const Key('home-active-source-header'),
+              plugin: activePlugin,
+              typeLabel: _typeLabelFor(activePlugin.type),
+              onTap: () => _openSourceSelector(
+                allPlugins.isEmpty ? [activePlugin] : allPlugins,
+                activePlugin,
+              ),
             ),
-          ),
-          if (activePlugin != null &&
-              _selectedType != PluginType.iptv &&
-              (_sections.isNotEmpty || _categories.isNotEmpty))
+          if (showCategoryChips)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
               child: Row(
                 children: [
                   if (_sections.isNotEmpty) ...[
@@ -491,50 +551,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           const Divider(height: 1),
           Expanded(
-            child: pluginsAsync.when(
+            child: activePluginAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => Center(
                 child: Text('Failed to load sources: $error'),
               ),
-              data: (availablePlugins) {
-                if (availablePlugins.isEmpty || activePlugin == null) {
-                  return _EmptySourceState(
-                    typeLabel: _typeLabels[_selectedType]!,
-                    onAddSource: _goToSources,
-                  );
+              data: (plugin) {
+                if (plugin == null) {
+                  return _EmptySourceState(onAddSource: _goToSources);
                 }
 
-                if (_isLoading) {
+                if (_isLoading || isSwitchingPlugin) {
                   return const Center(child: CircularProgressIndicator());
                 }
 
                 if (_error != null) {
                   return _PluginErrorState(
                     error: _error!,
-                    onRetry: () => _loadInitial(activePlugin),
+                    onRetry: () => _loadInitial(plugin),
                     onOpenPlayground: () => _navigate(
-                      '/playground?pluginId=${Uri.encodeComponent(activePlugin.pluginId)}',
+                      '/playground?pluginId=${Uri.encodeComponent(plugin.pluginId)}',
                     ),
                   );
                 }
 
-                if (_selectedType == PluginType.iptv) {
-                  return _buildIptvGrid(activePlugin);
+                if (plugin.type == PluginType.iptv.name) {
+                  return _buildIptvBrowser(plugin);
                 }
 
                 if (_sections.isNotEmpty &&
                     _selectedCategoryId == _exploreCategoryId) {
                   return HomeSectionsView(
-                    activePlugin: activePlugin,
-                    selectedType: _selectedType,
+                    activePlugin: plugin,
+                    selectedType: _parsePluginType(plugin.type),
                     sections: _sections,
                     onNavigate: _navigate,
                     onSelectCategory: (categoryId) =>
-                        _selectCategoryId(activePlugin, categoryId),
+                        _selectCategoryId(plugin, categoryId),
                   );
                 }
 
-                return _buildMediaGrid(activePlugin);
+                return _buildMediaGrid(plugin);
               },
             ),
           ),
@@ -578,7 +635,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             delegate: SliverChildBuilderDelegate(
               (context, index) {
                 final item = _items[index];
-                final effectiveType = item.type ?? _selectedType.name;
+                final effectiveType = item.type ?? activePlugin.type;
                 final route = buildMediaDetailRoute(
                   activePlugin.pluginId,
                   item.id,
@@ -623,105 +680,291 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  Widget _buildIptvGrid(PluginsCacheData activePlugin) {
-    final mode = DeviceLayout.resolve(context);
-    final maxExtent = mode == DeviceLayoutMode.tv ? 240.0 : 200.0;
+  Widget _buildIptvBrowser(PluginsCacheData activePlugin) {
+    if (_channels.isEmpty) {
+      return const Center(
+        child: Text('No IPTV channels found.'),
+      );
+    }
 
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Row(
-              children: [
-                Text(
-                  '${_channels.length} channels',
-                  style: Theme.of(context).textTheme.titleSmall,
+    final groups = _iptvGroups;
+    final filtered = _filteredIptvChannels;
+    final mode = DeviceLayout.resolve(context);
+    final maxExtent = mode == DeviceLayoutMode.tv ? 260.0 : 220.0;
+    final theme = Theme.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _iptvSearchController,
+                  decoration: InputDecoration(
+                    hintText: 'Search channels...',
+                    prefixIcon: const Icon(Icons.search),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                    suffixIcon: _iptvSearchQuery.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Clear search',
+                            onPressed: () {
+                              _iptvSearchController.clear();
+                              setState(() => _iptvSearchQuery = '');
+                            },
+                            icon: const Icon(Icons.clear),
+                          )
+                        : null,
+                  ),
+                  onChanged: (value) =>
+                      setState(() => _iptvSearchQuery = value),
                 ),
-                const Spacer(),
-                FilledButton.icon(
-                  onPressed: () => _navigate('/iptv/${activePlugin.pluginId}'),
-                  icon: const Icon(Icons.live_tv),
-                  label: const Text('Open Live Player'),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                onPressed: () => _navigate('/iptv/${activePlugin.pluginId}'),
+                icon: const Icon(Icons.live_tv),
+                label: const Text('Open Live Player'),
+              ),
+            ],
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(
+            children: [
+              for (final group in groups) ...[
+                ChoiceChip(
+                  label: Text(group),
+                  selected: _selectedIptvGroup == group,
+                  onSelected: (_) =>
+                      setState(() => _selectedIptvGroup = group),
                 ),
+                const SizedBox(width: 8),
               ],
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+          child: Text(
+            '${filtered.length} channels',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ),
-        if (_channels.isEmpty)
-          const SliverFillRemaining(
-            hasScrollBody: false,
-            child: Center(child: Text('No IPTV channels found.')),
-          )
-        else
-          SliverPadding(
-            padding: const EdgeInsets.all(16),
-            sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: maxExtent,
-                childAspectRatio: 1.35,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  final channel = _channels[index];
-                  return TvFocusCard(
-                    autofocus: index == 0,
-                    onTap: () => _navigate('/iptv/${activePlugin.pluginId}'),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(12),
+        const Divider(height: 1),
+        Expanded(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('No channels match the current filter.'),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                        onPressed: () {
+                          _iptvSearchController.clear();
+                          setState(() {
+                            _selectedIptvGroup = 'All';
+                            _iptvSearchQuery = '';
+                          });
+                        },
+                        child: const Text('Clear Filters'),
                       ),
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.live_tv_outlined, size: 20),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  channel.group,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.labelSmall,
+                    ],
+                  ),
+                )
+              : GridView.builder(
+                  padding: const EdgeInsets.all(16),
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: maxExtent,
+                    childAspectRatio: 1.45,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                  ),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final channel = filtered[index];
+                    final hasLogo = channel.logoUrl != null &&
+                        channel.logoUrl!.trim().isNotEmpty;
+                    return TvFocusCard(
+                      autofocus: index == 0,
+                      onTap: () =>
+                          _openIptvChannel(activePlugin, filtered, index),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: SizedBox(
+                                    width: 32,
+                                    height: 32,
+                                    child: hasLogo
+                                        ? Image.network(
+                                            channel.logoUrl!,
+                                            fit: BoxFit.contain,
+                                            errorBuilder: (_, _, _) =>
+                                                const _ChannelLogoFallback(),
+                                          )
+                                        : const _ChannelLogoFallback(),
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    channel.group,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const Spacer(),
+                            Text(
+                              channel.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
                               ),
-                            ],
-                          ),
-                          const Spacer(),
-                          Text(
-                            channel.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ActiveSourceHeader extends StatelessWidget {
+  const _ActiveSourceHeader({
+    super.key,
+    required this.plugin,
+    required this.typeLabel,
+    required this.onTap,
+  });
+
+  final PluginsCacheData plugin;
+  final String typeLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Icon(
+                mediaFallbackIconForType(plugin.type),
+                size: 20,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        plugin.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                  );
-                },
-                childCount: _channels.length,
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        typeLabel,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSecondaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Đổi nguồn',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.swap_horiz,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+                ],
+              ),
+            ],
           ),
-      ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChannelLogoFallback extends StatelessWidget {
+  const _ChannelLogoFallback();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      child: const Center(
+        child: Icon(Icons.live_tv_outlined, size: 18),
+      ),
     );
   }
 }
 
 class _EmptySourceState extends StatelessWidget {
   const _EmptySourceState({
-    required this.typeLabel,
     required this.onAddSource,
   });
 
-  final String typeLabel;
   final VoidCallback onAddSource;
 
   @override
@@ -739,12 +982,12 @@ class _EmptySourceState extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'No $typeLabel sources enabled',
+              'No sources enabled',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 6),
             Text(
-              'Add an external source_repo.json URL in Sources to browse $typeLabel content.',
+              'Add or enable a source repository in Sources to start browsing.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,

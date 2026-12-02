@@ -7,9 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Manages external `source_repo.json` URLs, repository synchronization,
-/// per-plugin JSON configuration overrides, and quick access to the Plugin
-/// Playground.
+/// Manages active media/IPTV sources (with content-type filtering and active
+/// source selection) as well as external `source_repo.json` repository URLs,
+/// synchronization, per-plugin JSON configuration overrides, and Playground
+/// access.
 class RepositoriesScreen extends ConsumerStatefulWidget {
   const RepositoriesScreen({super.key});
 
@@ -22,6 +23,14 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   bool _isAdding = false;
   final Set<String> _syncingUrls = <String>{};
   String? _errorMessage;
+  PluginType? _selectedTypeFilter;
+
+  static const Map<PluginType, String> _typeLabels = {
+    PluginType.movie: 'Movie',
+    PluginType.comic: 'Comic',
+    PluginType.novel: 'Novel',
+    PluginType.iptv: 'IPTV',
+  };
 
   @override
   void dispose() {
@@ -131,6 +140,11 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     }
   }
 
+  void _selectActivePlugin(PluginsCacheData plugin) {
+    ref.read(activePluginIdProvider.notifier).state = plugin.pluginId;
+    GoRouter.maybeOf(context)?.go('/home');
+  }
+
   void _openPlayground({String? pluginId}) {
     final router = GoRouter.maybeOf(context);
     if (router == null) {
@@ -143,10 +157,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     }
   }
 
-  Future<void> _showEditConfigDialog(
-    Repository repo,
-    PluginsCacheData plugin,
-  ) async {
+  Future<void> _showEditConfigDialog(PluginsCacheData plugin) async {
     final defaultsPretty = _formatJsonOrEmpty(plugin.defaultConfigJson);
     final initialOverride = _formatJsonOrEmpty(plugin.overrideConfigJson);
     final saved = await showDialog<Map<String, dynamic>>(
@@ -161,8 +172,8 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     if (saved != null) {
       await ref
           .read(repoManagerProvider)
-          .saveConfigOverride(repo.url, plugin.pluginId, saved);
-      _invalidatePluginProviders(repo.url);
+          .saveConfigOverride(plugin.repoUrl, plugin.pluginId, saved);
+      _invalidatePluginProviders(plugin.repoUrl);
     }
   }
 
@@ -181,120 +192,96 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   @override
   Widget build(BuildContext context) {
     final reposAsync = ref.watch(repositoriesListProvider);
-    final theme = Theme.of(context);
+    final enabledPluginsAsync = ref.watch(enabledPluginsProvider(null));
+    final activePlugin = ref.watch(activePluginProvider).valueOrNull;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Sources & Repositories'),
-        actions: [
-          TextButton.icon(
-            onPressed: () => _openPlayground(),
-            icon: const Icon(Icons.terminal),
-            label: const Text('Plugin Playground'),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Add External Source Repository',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final isNarrow = constraints.maxWidth < 520;
-                        final field = TextField(
-                          controller: _urlController,
-                          enabled: !_isAdding,
-                          decoration: const InputDecoration(
-                            labelText: 'source_repo.json URL',
-                            hintText:
-                                'https://raw.githubusercontent.com/.../source_repo.json',
-                            border: OutlineInputBorder(),
-                            prefixIcon: Icon(Icons.link),
-                          ),
-                          keyboardType: TextInputType.url,
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => _addRepository(),
-                        );
-                        final button = FilledButton.icon(
-                          onPressed: _isAdding ? null : _addRepository,
-                          icon: _isAdding
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.add),
-                          label: const Text('Add Repo URL'),
-                        );
-                        if (isNarrow) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              field,
-                              const SizedBox(height: 12),
-                              button,
-                            ],
-                          );
-                        }
-                        return Row(
-                          children: [
-                            Expanded(child: field),
-                            const SizedBox(width: 12),
-                            SizedBox(height: 52, child: button),
-                          ],
-                        );
-                      },
-                    ),
-                    if (_errorMessage != null) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        _errorMessage!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.error,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+    final repoNameByUrl = <String, String>{
+      for (final repo in reposAsync.valueOrNull ?? const <Repository>[])
+        repo.url: repo.repoName,
+    };
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Sources & Repositories'),
+          actions: [
+            TextButton.icon(
+              onPressed: () => _openPlayground(),
+              icon: const Icon(Icons.terminal),
+              label: const Text('Plugin Playground'),
             ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: reposAsync.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, _) => Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Failed to load repositories: $error'),
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: () =>
-                            ref.invalidate(repositoriesListProvider),
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Retry'),
-                      ),
-                    ],
-                  ),
+            const SizedBox(width: 8),
+          ],
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Danh sách nguồn'),
+              Tab(text: 'Repositories'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            _buildActiveSourcesTab(
+              context,
+              enabledPluginsAsync: enabledPluginsAsync,
+              activePlugin: activePlugin,
+              repoNameByUrl: repoNameByUrl,
+            ),
+            _buildRepositoriesTab(
+              context,
+              reposAsync: reposAsync,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveSourcesTab(
+    BuildContext context, {
+    required AsyncValue<List<PluginsCacheData>> enabledPluginsAsync,
+    required PluginsCacheData? activePlugin,
+    required Map<String, String> repoNameByUrl,
+  }) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ChoiceChip(
+                  label: const Text('Tất cả'),
+                  selected: _selectedTypeFilter == null,
+                  onSelected: (_) => setState(() => _selectedTypeFilter = null),
                 ),
-                data: (repos) {
-                  if (repos.isEmpty) {
-                    return Center(
+                for (final type in PluginType.values) ...[
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: Text(_typeLabels[type]!),
+                    selected: _selectedTypeFilter == type,
+                    onSelected: (_) =>
+                        setState(() => _selectedTypeFilter = type),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: enabledPluginsAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => Center(
+                child: Text('Failed to load active sources: $error'),
+              ),
+              data: (plugins) {
+                if (plugins.isEmpty) {
+                  return Builder(
+                    builder: (tabContext) => Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -305,50 +292,393 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'No source repositories added yet',
+                            'Chưa có nguồn nào đang bật',
                             style: theme.textTheme.titleMedium,
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Paste any source_repo.json URL above or test scripts in the Plugin Playground.',
+                            'Thêm hoặc bật Repository URL ở tab Repositories để chọn nguồn phát.',
+                            textAlign: TextAlign.center,
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
-                            textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 16),
-                          OutlinedButton.icon(
-                            onPressed: () => _openPlayground(),
-                            icon: const Icon(Icons.code),
-                            label: const Text('Open Developer Playground'),
+                          FilledButton.icon(
+                            onPressed: () =>
+                                DefaultTabController.of(tabContext).animateTo(1),
+                            icon: const Icon(Icons.add_link),
+                            label: const Text('Quản lý Repositories'),
                           ),
                         ],
                       ),
-                    );
-                  }
+                    ),
+                  );
+                }
 
-                  return ListView.separated(
-                    itemCount: repos.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final repo = repos[index];
-                      return _RepositoryTile(
-                        repo: repo,
-                        isSyncing: _syncingUrls.contains(repo.url),
-                        onToggle: (value) => _toggleRepository(repo, value),
-                        onSync: () => _syncRepository(repo),
-                        onDelete: () => _deleteRepository(repo),
-                        onEditConfig: (plugin) =>
-                            _showEditConfigDialog(repo, plugin),
-                        onOpenPlayground: (pluginId) =>
-                            _openPlayground(pluginId: pluginId),
+                final filtered = _selectedTypeFilter == null
+                    ? plugins
+                    : [
+                        for (final plugin in plugins)
+                          if (plugin.type == _selectedTypeFilter!.name) plugin,
+                      ];
+
+                if (filtered.isEmpty) {
+                  return Center(
+                    child: Text(
+                      'Không có nguồn ${_typeLabels[_selectedTypeFilter!]} nào đang bật.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  );
+                }
+
+                return ListView.separated(
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final plugin = filtered[index];
+                    return _ActiveSourceCard(
+                      plugin: plugin,
+                      repoName:
+                          repoNameByUrl[plugin.repoUrl] ?? plugin.repoUrl,
+                      isActive: activePlugin?.pluginId == plugin.pluginId,
+                      onSelect: () => _selectActivePlugin(plugin),
+                      onEditConfig: () => _showEditConfigDialog(plugin),
+                      onDebug: () => _openPlayground(pluginId: plugin.pluginId),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRepositoriesTab(
+    BuildContext context, {
+    required AsyncValue<List<Repository>> reposAsync,
+  }) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Add External Source Repository',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 12),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final isNarrow = constraints.maxWidth < 520;
+                      final field = TextField(
+                        controller: _urlController,
+                        enabled: !_isAdding,
+                        decoration: const InputDecoration(
+                          labelText: 'source_repo.json URL',
+                          hintText:
+                              'https://raw.githubusercontent.com/.../source_repo.json',
+                          border: OutlineInputBorder(),
+                          prefixIcon: Icon(Icons.link),
+                        ),
+                        keyboardType: TextInputType.url,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _addRepository(),
+                      );
+                      final button = FilledButton.icon(
+                        onPressed: _isAdding ? null : _addRepository,
+                        icon: _isAdding
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.add),
+                        label: const Text('Add Repo URL'),
+                      );
+                      if (isNarrow) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            field,
+                            const SizedBox(height: 12),
+                            button,
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: field),
+                          const SizedBox(width: 12),
+                          SizedBox(height: 52, child: button),
+                        ],
                       );
                     },
-                  );
-                },
+                  ),
+                  if (_errorMessage != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _errorMessage!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.error,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-          ],
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: reposAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (error, _) => Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Failed to load repositories: $error'),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: () =>
+                          ref.invalidate(repositoriesListProvider),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+              data: (repos) {
+                if (repos.isEmpty) {
+                  return Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.extension_off_outlined,
+                          size: 48,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No source repositories added yet',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Paste any source_repo.json URL above or test scripts in the Plugin Playground.',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 16),
+                        OutlinedButton.icon(
+                          onPressed: () => _openPlayground(),
+                          icon: const Icon(Icons.code),
+                          label: const Text('Open Developer Playground'),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                return ListView.separated(
+                  itemCount: repos.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final repo = repos[index];
+                    return _RepositoryTile(
+                      repo: repo,
+                      isSyncing: _syncingUrls.contains(repo.url),
+                      onToggle: (value) => _toggleRepository(repo, value),
+                      onSync: () => _syncRepository(repo),
+                      onDelete: () => _deleteRepository(repo),
+                      onEditConfig: _showEditConfigDialog,
+                      onOpenPlayground: (pluginId) =>
+                          _openPlayground(pluginId: pluginId),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActiveSourceCard extends StatelessWidget {
+  const _ActiveSourceCard({
+    required this.plugin,
+    required this.repoName,
+    required this.isActive,
+    required this.onSelect,
+    required this.onEditConfig,
+    required this.onDebug,
+  });
+
+  final PluginsCacheData plugin;
+  final String repoName;
+  final bool isActive;
+  final VoidCallback onSelect;
+  final VoidCallback onEditConfig;
+  final VoidCallback onDebug;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      key: ValueKey('active-source-card-${plugin.pluginId}'),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: isActive
+              ? theme.colorScheme.primary
+              : theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: isActive ? 1.5 : 1,
+        ),
+      ),
+      child: InkWell(
+        onTap: onSelect,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: isActive
+                        ? theme.colorScheme.primaryContainer
+                        : theme.colorScheme.surfaceContainerHighest,
+                    child: Icon(
+                      _iconForPluginType(plugin.type),
+                      color: isActive
+                          ? theme.colorScheme.onPrimaryContainer
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              plugin.name,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.secondaryContainer,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                plugin.type.toUpperCase(),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSecondaryContainer,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (isActive)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.check_circle,
+                                      size: 13,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Đang dùng',
+                                      style:
+                                          theme.textTheme.labelSmall?.copyWith(
+                                        color: theme
+                                            .colorScheme.onPrimaryContainer,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '$repoName • v${plugin.version} • ${plugin.format.toUpperCase()}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (!isActive)
+                    FilledButton.tonalIcon(
+                      onPressed: onSelect,
+                      icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                      label: const Text('Dùng nguồn này'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: onEditConfig,
+                    icon: const Icon(Icons.tune, size: 18),
+                    label: const Text('Cài đặt'),
+                  ),
+                  if (plugin.format == PluginFormat.js.name)
+                    TextButton.icon(
+                      onPressed: onDebug,
+                      icon: const Icon(Icons.terminal, size: 18),
+                      label: const Text('Debug'),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -453,7 +783,7 @@ class _RepositoryTile extends ConsumerWidget {
                   for (final plugin in plugins)
                     ListTile(
                       leading: CircleAvatar(
-                        child: Icon(_iconForType(plugin.type)),
+                        child: Icon(_iconForPluginType(plugin.type)),
                       ),
                       title: Text(plugin.name),
                       subtitle: Text(
@@ -483,20 +813,20 @@ class _RepositoryTile extends ConsumerWidget {
       ),
     );
   }
+}
 
-  IconData _iconForType(String type) {
-    switch (type) {
-      case 'movie':
-        return Icons.movie_outlined;
-      case 'comic':
-        return Icons.menu_book_outlined;
-      case 'novel':
-        return Icons.auto_stories_outlined;
-      case 'iptv':
-        return Icons.live_tv_outlined;
-      default:
-        return Icons.extension_outlined;
-    }
+IconData _iconForPluginType(String type) {
+  switch (type) {
+    case 'movie':
+      return Icons.movie_outlined;
+    case 'comic':
+      return Icons.menu_book_outlined;
+    case 'novel':
+      return Icons.auto_stories_outlined;
+    case 'iptv':
+      return Icons.live_tv_outlined;
+    default:
+      return Icons.extension_outlined;
   }
 }
 
@@ -622,4 +952,3 @@ class _EditPluginConfigDialogState extends State<_EditPluginConfigDialog> {
     );
   }
 }
-

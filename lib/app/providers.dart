@@ -67,6 +67,30 @@ final enabledPluginsProvider =
   return ref.watch(repoManagerProvider).listEnabledPlugins(type: type);
 });
 
+/// Currently selected active plugin ID shared across Home and Sources screens.
+final activePluginIdProvider = StateProvider<String?>((ref) => null);
+
+/// Derives the active [PluginsCacheData] from [enabledPluginsProvider] and
+/// [activePluginIdProvider], falling back to the first enabled plugin when no
+/// ID is selected or the selected plugin is no longer enabled.
+final activePluginProvider = Provider<AsyncValue<PluginsCacheData?>>((ref) {
+  final pluginsAsync = ref.watch(enabledPluginsProvider(null));
+  final activeId = ref.watch(activePluginIdProvider);
+  return pluginsAsync.whenData((plugins) {
+    if (plugins.isEmpty) {
+      return null;
+    }
+    if (activeId != null) {
+      for (final plugin in plugins) {
+        if (plugin.pluginId == activeId) {
+          return plugin;
+        }
+      }
+    }
+    return plugins.first;
+  });
+});
+
 /// Lists all cached plugins belonging to a specific repository URL, falling
 /// back to parsing `rawManifestJson` when the plugins table has no entries.
 final repoPluginsProvider =

@@ -1,8 +1,8 @@
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
-import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/home/home_screen.dart';
+import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,9 +11,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _FakeHomePluginRepository implements PluginRepository {
-  final List<(int page, String? categoryId)> getHomeCalls = [];
+  final List<(String pluginId, int page, String? categoryId)> getHomeCalls = [];
   List<MediaCategory> categoriesResult = const [];
   List<MediaSection> homeSectionsResult = const [];
+  List<IptvChannel> channelsResult = const [];
+  List<MediaItem>? customItems;
+  Map<String, List<MediaItem>>? customItemsByPlugin;
 
   @override
   Future<List<MediaCategory>> getCategories(String pluginId) async {
@@ -25,17 +28,17 @@ class _FakeHomePluginRepository implements PluginRepository {
     return homeSectionsResult;
   }
 
-  List<MediaItem>? customItems;
-
   @override
   Future<PagedMediaResult> getHome(
     String pluginId, {
     int page = 1,
     String? categoryId,
   }) async {
-    getHomeCalls.add((page, categoryId));
+    getHomeCalls.add((pluginId, page, categoryId));
+    final pluginItems = customItemsByPlugin?[pluginId];
     return PagedMediaResult(
-      items: customItems ??
+      items: pluginItems ??
+          customItems ??
           [
             MediaItem(
               id: '${categoryId ?? 'all'}-$page',
@@ -47,7 +50,9 @@ class _FakeHomePluginRepository implements PluginRepository {
   }
 
   @override
-  Future<List<IptvChannel>> getChannels(String pluginId) async => const [];
+  Future<List<IptvChannel>> getChannels(String pluginId) async {
+    return channelsResult;
+  }
 
   @override
   Future<ChapterContent> getChapter(String pluginId, String chapterId) {
@@ -90,16 +95,55 @@ void main() {
     enabled: true,
   );
 
-  Widget buildTestApp(_FakeHomePluginRepository repo) {
+  const comicPlugin = PluginsCacheData(
+    repoUrl: 'https://example.com/repo.json',
+    pluginId: 'comic-js',
+    name: 'Comic JS',
+    type: 'comic',
+    format: 'js',
+    version: '1.2.0',
+    iconUrl: null,
+    entryUrl: 'https://example.com/comic.js',
+    scriptPayload: '',
+    defaultConfigJson: '{}',
+    overrideConfigJson: null,
+    enabled: true,
+  );
+
+  const iptvPlugin = PluginsCacheData(
+    repoUrl: 'https://example.com/repo.json',
+    pluginId: 'iptv-m3u',
+    name: 'Live TV M3U',
+    type: 'iptv',
+    format: 'm3u',
+    version: '2.0.0',
+    iconUrl: null,
+    entryUrl: 'https://example.com/tv.m3u',
+    scriptPayload: '',
+    defaultConfigJson: '{}',
+    overrideConfigJson: null,
+    enabled: true,
+  );
+
+  Widget buildTestApp(
+    _FakeHomePluginRepository repo, {
+    List<PluginsCacheData> plugins = const [moviePlugin],
+    String? initialActivePluginId,
+  }) {
     return ProviderScope(
       overrides: [
         pluginRepositoryProvider.overrideWithValue(repo),
         appUpdateCheckProvider.overrideWith((ref) async => null),
+        if (initialActivePluginId != null)
+          activePluginIdProvider.overrideWith((ref) => initialActivePluginId),
         enabledPluginsProvider.overrideWith((ref, type) async {
-          if (type == PluginType.movie) {
-            return const [moviePlugin];
+          if (type == null) {
+            return plugins;
           }
-          return const [];
+          return [
+            for (final plugin in plugins)
+              if (plugin.type == type.name) plugin,
+          ];
         }),
       ],
       child: const MaterialApp(
@@ -110,8 +154,10 @@ void main() {
 
   Widget buildRouterTestApp({
     required _FakeHomePluginRepository repo,
-    required AppDatabase db,
+    AppDatabase? db,
     required List<String> navigatedRoutes,
+    List<PluginsCacheData> plugins = const [moviePlugin],
+    String? initialActivePluginId,
   }) {
     final router = GoRouter(
       initialLocation: '/home',
@@ -119,6 +165,13 @@ void main() {
         GoRoute(
           path: '/home',
           builder: (context, state) => const HomeScreen(),
+        ),
+        GoRoute(
+          path: '/sources',
+          builder: (context, state) {
+            navigatedRoutes.add('/sources');
+            return const Scaffold(body: Text('Sources Route'));
+          },
         ),
         GoRoute(
           path: '/movie/:pluginId/:itemId',
@@ -136,67 +189,104 @@ void main() {
             return Scaffold(body: Text('Reader Route: $route'));
           },
         ),
+        GoRoute(
+          path: '/player',
+          builder: (context, state) {
+            final extra = state.extra;
+            final title = extra is VideoPlayerArgs ? extra.title : 'unknown';
+            final route = '/player:$title';
+            navigatedRoutes.add(route);
+            return Scaffold(body: Text('Player Route: $title'));
+          },
+        ),
       ],
     );
 
     return ProviderScope(
       overrides: [
-        appDatabaseProvider.overrideWithValue(db),
+        if (db != null) appDatabaseProvider.overrideWithValue(db),
         pluginRepositoryProvider.overrideWithValue(repo),
         appUpdateCheckProvider.overrideWith((ref) async => null),
+        if (initialActivePluginId != null)
+          activePluginIdProvider.overrideWith((ref) => initialActivePluginId),
         enabledPluginsProvider.overrideWith((ref, type) async {
-          if (type == PluginType.movie) {
-            return const [moviePlugin];
+          if (type == null) {
+            return plugins;
           }
-          return const [];
+          return [
+            for (final plugin in plugins)
+              if (plugin.type == type.name) plugin,
+          ];
         }),
       ],
       child: MaterialApp.router(routerConfig: router),
     );
   }
 
-  testWidgets('renders category ChoiceChips, switches category, and passes categoryId to loadMore', (tester) async {
-    final repo = _FakeHomePluginRepository()
-      ..categoriesResult = const [
-        MediaCategory(id: 'phim-bo', name: 'Phim Bộ'),
-        MediaCategory(id: 'phim-le', name: 'Phim Lẻ'),
-      ];
+  testWidgets(
+    'has no content-type ChoiceChip bar, renders category ChoiceChips, switches category, and passes categoryId to loadMore',
+    (tester) async {
+      final repo = _FakeHomePluginRepository()
+        ..categoriesResult = const [
+          MediaCategory(id: 'phim-bo', name: 'Phim Bộ'),
+          MediaCategory(id: 'phim-le', name: 'Phim Lẻ'),
+        ];
 
-    await tester.pumpWidget(buildTestApp(repo));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(buildTestApp(repo));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Phim Bộ'), findsOneWidget);
-    expect(find.text('Phim Lẻ'), findsOneWidget);
-    expect(find.text('Item phim-bo p1'), findsOneWidget);
-    expect(repo.getHomeCalls, [(1, 'phim-bo')]);
+      // Content-type switcher chips must NOT be present on HomeScreen.
+      expect(find.widgetWithText(ChoiceChip, 'Movie'), findsNothing);
+      expect(find.widgetWithText(ChoiceChip, 'Comic'), findsNothing);
+      expect(find.widgetWithText(ChoiceChip, 'Novel'), findsNothing);
+      expect(find.widgetWithText(ChoiceChip, 'IPTV'), findsNothing);
 
-    await tester.tap(find.text('Phim Lẻ'));
-    await tester.pumpAndSettle();
+      // Compact active-source header displays active source name & type badge.
+      expect(
+        find.byKey(const Key('home-active-source-header')),
+        findsOneWidget,
+      );
+      expect(find.text('Movie JS'), findsOneWidget);
+      expect(find.text('Movie'), findsOneWidget);
 
-    expect(find.text('Item phim-le p1'), findsOneWidget);
-    expect(repo.getHomeCalls, [(1, 'phim-bo'), (1, 'phim-le')]);
+      expect(find.text('Phim Bộ'), findsOneWidget);
+      expect(find.text('Phim Lẻ'), findsOneWidget);
+      expect(find.text('Item phim-bo p1'), findsOneWidget);
+      expect(repo.getHomeCalls, [('movie-js', 1, 'phim-bo')]);
 
-    await tester.tap(find.text('Load more'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Phim Lẻ'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Item phim-le p1'), findsOneWidget);
-    expect(find.text('Item phim-le p2'), findsOneWidget);
-    expect(repo.getHomeCalls, [
-      (1, 'phim-bo'),
-      (1, 'phim-le'),
-      (2, 'phim-le'),
-    ]);
-  });
+      expect(find.text('Item phim-le p1'), findsOneWidget);
+      expect(repo.getHomeCalls, [
+        ('movie-js', 1, 'phim-bo'),
+        ('movie-js', 1, 'phim-le'),
+      ]);
 
-  testWidgets('omits category row when plugin returns empty categories', (tester) async {
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Item phim-le p1'), findsOneWidget);
+      expect(find.text('Item phim-le p2'), findsOneWidget);
+      expect(repo.getHomeCalls, [
+        ('movie-js', 1, 'phim-bo'),
+        ('movie-js', 1, 'phim-le'),
+        ('movie-js', 2, 'phim-le'),
+      ]);
+    },
+  );
+
+  testWidgets('omits category row and renders zero ChoiceChips when plugin returns empty categories', (
+    tester,
+  ) async {
     final repo = _FakeHomePluginRepository()..categoriesResult = const [];
 
     await tester.pumpWidget(buildTestApp(repo));
     await tester.pumpAndSettle();
 
-    expect(find.byType(ChoiceChip), findsNWidgets(PluginType.values.length));
+    expect(find.byType(ChoiceChip), findsNothing);
     expect(find.text('Item all p1'), findsOneWidget);
-    expect(repo.getHomeCalls, [(1, null)]);
+    expect(repo.getHomeCalls, [('movie-js', 1, null)]);
   });
 
   testWidgets('renders rating pill with amber star and FHD badge when provided', (
@@ -230,6 +320,157 @@ void main() {
     final starIcon = tester.widget<Icon>(find.byIcon(Icons.star));
     expect(starIcon.color, Colors.amber);
   });
+
+  testWidgets(
+    'switches source cleanly via quick source-picker sheet and activePluginIdProvider updates',
+    (tester) async {
+      final repo = _FakeHomePluginRepository()
+        ..customItemsByPlugin = {
+          'movie-js': const [
+            MediaItem(id: 'm1', title: 'Movie Item One'),
+          ],
+          'comic-js': const [
+            MediaItem(id: 'c1', title: 'Comic Chapter One', type: 'comic'),
+          ],
+        }
+        ..channelsResult = const [
+          IptvChannel(
+            id: 'ch-1',
+            name: 'VTV1 HD',
+            group: 'News',
+            streamUrl: 'https://iptv.example.com/vtv1.m3u8',
+          ),
+        ];
+
+      await tester.pumpWidget(
+        buildTestApp(
+          repo,
+          plugins: const [moviePlugin, comicPlugin, iptvPlugin],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Movie JS'), findsOneWidget);
+      expect(find.text('Movie Item One'), findsOneWidget);
+
+      // Open quick source-picker sheet from compact active source header.
+      await tester.tap(find.byKey(const Key('home-active-source-header')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chọn nguồn phát'), findsOneWidget);
+      expect(find.text('Comic JS'), findsOneWidget);
+      expect(find.text('Live TV M3U'), findsOneWidget);
+
+      // Select Comic JS from quick source-picker sheet.
+      await tester.tap(find.text('Comic JS'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Comic JS'), findsOneWidget);
+      expect(find.text('Comic Chapter One'), findsOneWidget);
+      expect(find.text('Movie Item One'), findsNothing);
+
+      // Programmatically switch activePluginIdProvider to IPTV plugin.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(HomeScreen)),
+      );
+      container.read(activePluginIdProvider.notifier).state = 'iptv-m3u';
+      await tester.pumpAndSettle();
+
+      expect(find.text('Live TV M3U'), findsOneWidget);
+      expect(find.text('VTV1 HD'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'renders IPTV channel browser inline when active plugin is IPTV, filters by group/search, and opens player',
+    (tester) async {
+      final repo = _FakeHomePluginRepository()
+        ..channelsResult = const [
+          IptvChannel(
+            id: 'ch-1',
+            name: 'Global News 24',
+            group: 'News',
+            streamUrl: 'https://iptv.example.com/news.m3u8',
+          ),
+          IptvChannel(
+            id: 'ch-2',
+            name: 'Premier Sports HD',
+            group: 'Sports',
+            streamUrl: 'https://iptv.example.com/sports.m3u8',
+          ),
+          IptvChannel(
+            id: 'ch-3',
+            name: 'City News Live',
+            group: 'News',
+            streamUrl: 'https://iptv.example.com/city.m3u8',
+          ),
+        ];
+
+      final navigatedRoutes = <String>[];
+      await tester.pumpWidget(
+        buildRouterTestApp(
+          repo: repo,
+          navigatedRoutes: navigatedRoutes,
+          plugins: const [iptvPlugin],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Live TV M3U'), findsOneWidget);
+      expect(find.text('3 channels'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'All'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'News'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Sports'), findsOneWidget);
+      expect(find.text('Global News 24'), findsOneWidget);
+      expect(find.text('Premier Sports HD'), findsOneWidget);
+
+      // Filter by Sports group.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Sports'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 channels'), findsOneWidget);
+      expect(find.text('Premier Sports HD'), findsOneWidget);
+      expect(find.text('Global News 24'), findsNothing);
+
+      // Switch to News and search.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'News'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'City');
+      await tester.pumpAndSettle();
+
+      expect(find.text('City News Live'), findsOneWidget);
+      expect(find.text('Global News 24'), findsNothing);
+
+      // Tapping channel launches VideoPlayer route.
+      await tester.tap(find.text('City News Live'));
+      await tester.pumpAndSettle();
+      expect(navigatedRoutes, ['/player:City News Live']);
+    },
+  );
+
+  testWidgets(
+    'shows empty state when no plugin is enabled and navigates to /sources on Manage Sources tap',
+    (tester) async {
+      final repo = _FakeHomePluginRepository();
+      final navigatedRoutes = <String>[];
+
+      await tester.pumpWidget(
+        buildRouterTestApp(
+          repo: repo,
+          navigatedRoutes: navigatedRoutes,
+          plugins: const [],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('No sources enabled'), findsOneWidget);
+      await tester.tap(find.text('Manage Sources'));
+      await tester.pumpAndSettle();
+
+      expect(navigatedRoutes, ['/sources']);
+      expect(find.text('Sources Route'), findsOneWidget);
+    },
+  );
 
   group('Sectioned Khám phá homepage', () {
     late AppDatabase db;
@@ -389,7 +630,7 @@ void main() {
         await tester.tap(find.text('Xem tất cả'));
         await tester.pumpAndSettle();
 
-        expect(repo.getHomeCalls, [(1, 'phim-le')]);
+        expect(repo.getHomeCalls, [('movie-js', 1, 'phim-le')]);
         expect(find.text('Item phim-le p1'), findsOneWidget);
         expect(find.byKey(const Key('home-hero-banner')), findsNothing);
 
@@ -397,7 +638,7 @@ void main() {
         await tester.tap(find.text('Khám phá'));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('home-hero-banner')), findsOneWidget);
-        expect(repo.getHomeCalls, [(1, 'phim-le')]);
+        expect(repo.getHomeCalls, [('movie-js', 1, 'phim-le')]);
       },
     );
   });
