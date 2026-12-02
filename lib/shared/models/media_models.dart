@@ -10,6 +10,9 @@ class MediaItem {
     this.posterUrl,
     this.subtitle,
     this.type,
+    this.rating,
+    this.ratingSource,
+    this.badge,
   });
 
   factory MediaItem.fromJson(Map<String, dynamic> json) => _fromJson(json, '');
@@ -21,6 +24,9 @@ class MediaItem {
       posterUrl: optionalString(json, 'posterUrl', prefix: prefix),
       subtitle: optionalString(json, 'subtitle', prefix: prefix),
       type: optionalString(json, 'type', prefix: prefix),
+      rating: optionalDouble(json, 'rating', prefix: prefix),
+      ratingSource: optionalString(json, 'ratingSource', prefix: prefix),
+      badge: optionalString(json, 'badge', prefix: prefix),
     );
   }
 
@@ -29,6 +35,9 @@ class MediaItem {
   final String? posterUrl;
   final String? subtitle;
   final String? type;
+  final double? rating;
+  final String? ratingSource;
+  final String? badge;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -36,6 +45,9 @@ class MediaItem {
         if (posterUrl != null) 'posterUrl': posterUrl,
         if (subtitle != null) 'subtitle': subtitle,
         if (type != null) 'type': type,
+        if (rating != null) 'rating': rating,
+        if (ratingSource != null) 'ratingSource': ratingSource,
+        if (badge != null) 'badge': badge,
       };
 }
 
@@ -196,6 +208,8 @@ class MediaDetail {
     this.tags = const [],
     this.servers = const [],
     this.chapters = const [],
+    this.rating,
+    this.ratingSource,
   });
 
   factory MediaDetail.fromJson(Map<String, dynamic> json) {
@@ -218,6 +232,8 @@ class MediaDetail {
         Chapter._fromJson,
         required: false,
       ),
+      rating: optionalDouble(json, 'rating'),
+      ratingSource: optionalString(json, 'ratingSource'),
     );
   }
 
@@ -229,6 +245,8 @@ class MediaDetail {
   final List<String> tags;
   final List<EpisodeServer> servers;
   final List<Chapter> chapters;
+  final double? rating;
+  final String? ratingSource;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -239,6 +257,8 @@ class MediaDetail {
         'tags': tags,
         'servers': servers.map((s) => s.toJson()).toList(),
         'chapters': chapters.map((c) => c.toJson()).toList(),
+        if (rating != null) 'rating': rating,
+        if (ratingSource != null) 'ratingSource': ratingSource,
       };
 }
 

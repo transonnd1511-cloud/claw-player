@@ -491,6 +491,16 @@ class _MovieHeaderSection extends StatelessWidget {
               ),
               label: Text(isFavorite ? 'Favorited' : 'Favorite'),
             ),
+            if (detail.rating != null && detail.rating! > 0)
+              Chip(
+                avatar: const Icon(Icons.star, size: 16, color: Colors.amber),
+                label: Text(
+                  detail.ratingSource != null &&
+                          detail.ratingSource!.trim().isNotEmpty
+                      ? '${detail.rating!.toStringAsFixed(1)} (${detail.ratingSource!.trim()})'
+                      : detail.rating!.toStringAsFixed(1),
+                ),
+              ),
             if (historyEntry?.lastEpisodeOrChapterName != null &&
                 historyEntry!.lastEpisodeOrChapterName!.trim().isNotEmpty)
               Chip(

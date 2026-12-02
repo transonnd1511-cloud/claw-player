@@ -58,6 +58,24 @@ String? optionalString(
   return value;
 }
 
+double? optionalDouble(
+  Map<String, dynamic> json,
+  String key, {
+  String prefix = '',
+}) {
+  final value = json[key];
+  if (value == null) {
+    return null;
+  }
+  if (value is! num || value.isNaN || value.isInfinite) {
+    throw SchemaValidationException(
+      joinFieldPath(prefix, key),
+      'must be a finite num',
+    );
+  }
+  return value.toDouble();
+}
+
 int requireInt(
   Map<String, dynamic> json,
   String key, {

@@ -357,4 +357,38 @@ describe('devtools/cli/claw-test.mjs & templates', () => {
       /categories/,
     );
   });
+
+  it('validates optional rating, ratingSource, and badge on MediaItem and MediaDetail', () => {
+    assert.equal(
+      validateOutputSchema('getHome', {
+        items: [
+          {
+            id: 'm1',
+            title: 'Rated',
+            rating: 8.4,
+            ratingSource: 'TMDB',
+            badge: 'FHD',
+          },
+        ],
+        hasNext: false,
+      }),
+      'PagedMediaResult',
+    );
+    assert.equal(
+      validateOutputSchema('getDetail', {
+        id: 'm1',
+        title: 'Rated',
+        rating: 8.4,
+        ratingSource: 'TMDB',
+      }),
+      'MediaDetail',
+    );
+    assert.throws(
+      () =>
+          validateOutputSchema('getHome', {
+            items: [{ id: 'm1', title: 'Bad', rating: '8.4' }],
+          }),
+      /rating/,
+    );
+  });
 });

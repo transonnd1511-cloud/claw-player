@@ -212,6 +212,33 @@ void main() {
       expect(find.text('Favorite'), findsOneWidget);
     });
 
+    testWidgets('renders rating chip with optional ratingSource when positive', (
+      tester,
+    ) async {
+      fakeRepo.onGetDetail = (pluginId, itemId) async {
+        return const MediaDetail(
+          id: 'movie-rated',
+          title: 'Rated Movie',
+          rating: 8.4,
+          ratingSource: 'TMDB',
+        );
+      };
+
+      await tester.pumpWidget(
+        buildScope(
+          const MovieDetailScreen(
+            pluginId: 'movie-plugin',
+            itemId: 'movie-rated',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final starIcon = tester.widget<Icon>(find.byIcon(Icons.star));
+      expect(starIcon.color, Colors.amber);
+      expect(find.text('8.4 (TMDB)'), findsOneWidget);
+    });
+
     testWidgets('shows error state with Retry and Open in Playground and retries', (
       tester,
     ) async {

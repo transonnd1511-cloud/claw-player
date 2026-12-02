@@ -2,6 +2,7 @@ import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
+import 'package:claw_media/shared/adaptive_ui/media_poster_image.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +15,8 @@ class _SearchResultHit {
     required this.title,
     this.posterUrl,
     this.subtitle,
+    this.rating,
+    this.badge,
   });
 
   final PluginsCacheData plugin;
@@ -21,6 +24,8 @@ class _SearchResultHit {
   final String title;
   final String? posterUrl;
   final String? subtitle;
+  final double? rating;
+  final String? badge;
 }
 
 /// Cross-source search screen supporting filtering by [PluginType], targeting
@@ -142,6 +147,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 title: item.title,
                 posterUrl: item.posterUrl,
                 subtitle: item.subtitle,
+                rating: item.rating,
+                badge: item.badge,
               ),
             );
           }
@@ -380,19 +387,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(
-                          child: ClipRRect(
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(12),
-                            ),
-                            child: hit.posterUrl != null &&
-                                    hit.posterUrl!.trim().isNotEmpty
-                                ? Image.network(
-                                    hit.posterUrl!,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) =>
-                                        _fallbackCover(hit.plugin.type),
-                                  )
-                                : _fallbackCover(hit.plugin.type),
+                          child: MediaPosterImage(
+                            posterUrl: hit.posterUrl,
+                            fallbackIcon: _fallbackIconForType(hit.plugin.type),
+                            rating: hit.rating,
+                            badge: hit.badge,
                           ),
                         ),
                         Padding(
@@ -463,24 +462,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     );
   }
 
-  Widget _fallbackCover(String type) {
-    final icon = switch (type) {
+  IconData _fallbackIconForType(String type) {
+    return switch (type) {
       'movie' => Icons.movie_outlined,
       'comic' => Icons.menu_book_outlined,
       'novel' => Icons.auto_stories_outlined,
       'iptv' => Icons.live_tv_outlined,
       _ => Icons.extension_outlined,
     };
-    return Container(
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      child: Center(
-        child: Icon(
-          icon,
-          size: 36,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-      ),
-    );
   }
 
   String _labelForType(PluginType type) {

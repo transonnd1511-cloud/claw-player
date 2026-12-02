@@ -17,6 +17,8 @@ class _FakeHomePluginRepository implements PluginRepository {
     return categoriesResult;
   }
 
+  List<MediaItem>? customItems;
+
   @override
   Future<PagedMediaResult> getHome(
     String pluginId, {
@@ -25,12 +27,13 @@ class _FakeHomePluginRepository implements PluginRepository {
   }) async {
     getHomeCalls.add((page, categoryId));
     return PagedMediaResult(
-      items: [
-        MediaItem(
-          id: '${categoryId ?? 'all'}-$page',
-          title: 'Item ${categoryId ?? 'all'} p$page',
-        ),
-      ],
+      items: customItems ??
+          [
+            MediaItem(
+              id: '${categoryId ?? 'all'}-$page',
+              title: 'Item ${categoryId ?? 'all'} p$page',
+            ),
+          ],
       hasNext: page == 1,
     );
   }
@@ -139,5 +142,37 @@ void main() {
     expect(find.byType(ChoiceChip), findsNWidgets(PluginType.values.length));
     expect(find.text('Item all p1'), findsOneWidget);
     expect(repo.getHomeCalls, [(1, null)]);
+  });
+
+  testWidgets('renders rating pill with amber star and FHD badge when provided', (
+    tester,
+  ) async {
+    final repo = _FakeHomePluginRepository()
+      ..customItems = const [
+        MediaItem(
+          id: 'rated-1',
+          title: 'Rated Film',
+          rating: 8.4,
+          ratingSource: 'TMDB',
+          badge: 'FHD',
+        ),
+        MediaItem(
+          id: 'unrated-2',
+          title: 'Unrated Film',
+          rating: 0,
+          badge: '   ',
+        ),
+      ];
+
+    await tester.pumpWidget(buildTestApp(repo));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rated Film'), findsOneWidget);
+    expect(find.text('Unrated Film'), findsOneWidget);
+    expect(find.text('8.4'), findsOneWidget);
+    expect(find.text('FHD'), findsOneWidget);
+
+    final starIcon = tester.widget<Icon>(find.byIcon(Icons.star));
+    expect(starIcon.color, Colors.amber);
   });
 }

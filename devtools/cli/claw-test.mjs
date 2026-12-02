@@ -820,6 +820,18 @@ function optionalString(obj, key, { prefix = '' } = {}) {
   return value;
 }
 
+function optionalNumber(obj, key, { prefix = '' } = {}) {
+  const value = obj[key];
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new SchemaValidationError(
+      joinPath(prefix, key),
+      'must be a finite num',
+    );
+  }
+  return value;
+}
+
 function optionalBool(obj, key, { prefix = '', defaultValue = false } = {}) {
   const value = obj[key];
   if (value === undefined || value === null) return defaultValue;
@@ -886,6 +898,9 @@ function validateMediaItem(json, prefix) {
   optionalString(json, 'posterUrl', { prefix });
   optionalString(json, 'subtitle', { prefix });
   optionalString(json, 'type', { prefix });
+  optionalNumber(json, 'rating', { prefix });
+  optionalString(json, 'ratingSource', { prefix });
+  optionalString(json, 'badge', { prefix });
 }
 
 function validateEpisode(json, prefix) {
@@ -977,6 +992,8 @@ export function validateOutputSchema(functionName, data) {
       optionalStringList(root, 'tags');
       parseModelList(root, 'servers', validateEpisodeServer, { required: false });
       parseModelList(root, 'chapters', validateChapter, { required: false });
+      optionalNumber(root, 'rating');
+      optionalString(root, 'ratingSource');
       return 'MediaDetail';
     }
     case 'getStream': {

@@ -4,6 +4,7 @@ import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
+import 'package:claw_media/shared/adaptive_ui/media_poster_image.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:flutter/services.dart';
@@ -503,6 +504,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   title: item.title,
                   subtitle: item.subtitle,
                   posterUrl: item.posterUrl,
+                  rating: item.rating,
+                  badge: item.badge,
                   fallbackIcon: _selectedType == PluginType.movie
                       ? Icons.movie_outlined
                       : Icons.menu_book_outlined,
@@ -635,6 +638,8 @@ class _MediaPosterCard extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.posterUrl,
+    this.rating,
+    this.badge,
     required this.fallbackIcon,
     this.autofocus = false,
     required this.onTap,
@@ -643,6 +648,8 @@ class _MediaPosterCard extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String? posterUrl;
+  final double? rating;
+  final String? badge;
   final IconData fallbackIcon;
   final bool autofocus;
   final VoidCallback onTap;
@@ -662,18 +669,11 @@ class _MediaPosterCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: ClipRRect(
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(12)),
-                child: posterUrl != null && posterUrl!.trim().isNotEmpty
-                    ? Image.network(
-                        posterUrl!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => _PosterFallback(
-                          icon: fallbackIcon,
-                        ),
-                      )
-                    : _PosterFallback(icon: fallbackIcon),
+              child: MediaPosterImage(
+                posterUrl: posterUrl,
+                fallbackIcon: fallbackIcon,
+                rating: rating,
+                badge: badge,
               ),
             ),
             Padding(
@@ -704,26 +704,6 @@ class _MediaPosterCard extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PosterFallback extends StatelessWidget {
-  const _PosterFallback({required this.icon});
-
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      child: Center(
-        child: Icon(
-          icon,
-          size: 36,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),
     );

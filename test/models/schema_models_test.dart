@@ -27,6 +27,37 @@ void main() {
       expect(roundTripped.posterUrl, item.posterUrl);
       expect(roundTripped.subtitle, item.subtitle);
       expect(roundTripped.type, item.type);
+      expect(item.rating, isNull);
+      expect(item.ratingSource, isNull);
+      expect(item.badge, isNull);
+      expect(item.toJson().containsKey('rating'), isFalse);
+      expect(item.toJson().containsKey('ratingSource'), isFalse);
+      expect(item.toJson().containsKey('badge'), isFalse);
+    });
+
+    test('parses MediaItem optional rating, ratingSource, and badge', () {
+      final item = MediaItem.fromJson({
+        'id': 'item-2',
+        'title': 'Interstellar',
+        'rating': 8.4,
+        'ratingSource': 'TMDB',
+        'badge': 'FHD',
+      });
+      expect(item.rating, 8.4);
+      expect(item.ratingSource, 'TMDB');
+      expect(item.badge, 'FHD');
+
+      final serialized = item.toJson();
+      expect(serialized['rating'], 8.4);
+      expect(serialized['ratingSource'], 'TMDB');
+      expect(serialized['badge'], 'FHD');
+
+      final intRatingItem = MediaItem.fromJson({
+        'id': 'item-3',
+        'title': 'Dune',
+        'rating': 9,
+      });
+      expect(intRatingItem.rating, 9.0);
     });
 
     test('throws SchemaValidationException on missing or mistyped MediaItem fields', () {
@@ -40,6 +71,14 @@ void main() {
       );
       expect(
         () => MediaItem.fromJson({'id': '1', 'title': 'Ok', 'posterUrl': 99}),
+        throwsA(isA<SchemaValidationException>()),
+      );
+      expect(
+        () => MediaItem.fromJson({'id': '1', 'title': 'Ok', 'rating': '8.4'}),
+        throwsA(isA<SchemaValidationException>()),
+      );
+      expect(
+        () => MediaItem.fromJson({'id': '1', 'title': 'Ok', 'badge': 1080}),
         throwsA(isA<SchemaValidationException>()),
       );
     });
@@ -137,6 +176,37 @@ void main() {
 
       final roundTripped = MediaDetail.fromJson(detail.toJson());
       expect(roundTripped.servers.first.name, 'Server VIP');
+      expect(detail.rating, isNull);
+      expect(detail.ratingSource, isNull);
+      expect(detail.toJson().containsKey('rating'), isFalse);
+      expect(detail.toJson().containsKey('ratingSource'), isFalse);
+    });
+
+    test('parses MediaDetail optional rating and ratingSource', () {
+      final detail = MediaDetail.fromJson({
+        'id': 'm2',
+        'title': 'Movie Two',
+        'rating': 8.4,
+        'ratingSource': 'IMDb',
+      });
+
+      expect(detail.rating, 8.4);
+      expect(detail.ratingSource, 'IMDb');
+
+      final serialized = detail.toJson();
+      expect(serialized['rating'], 8.4);
+      expect(serialized['ratingSource'], 'IMDb');
+
+      final roundTripped = MediaDetail.fromJson(serialized);
+      expect(roundTripped.rating, 8.4);
+      expect(roundTripped.ratingSource, 'IMDb');
+
+      final intRated = MediaDetail.fromJson({
+        'id': 'm3',
+        'title': 'Movie Three',
+        'rating': 7,
+      });
+      expect(intRated.rating, 7.0);
     });
 
     test('parses comic/novel MediaDetail with chapters and author', () {
@@ -155,12 +225,20 @@ void main() {
       expect(detail.chapters.first.updatedAt, '2026-01-01');
     });
 
-    test('throws on invalid tags or nested episode fields', () {
+    test('throws on invalid tags, rating, or nested episode fields', () {
       expect(
         () => MediaDetail.fromJson({
           'id': '1',
           'title': 'Bad Tags',
           'tags': ['ok', 42],
+        }),
+        throwsA(isA<SchemaValidationException>()),
+      );
+      expect(
+        () => MediaDetail.fromJson({
+          'id': '1',
+          'title': 'Bad Rating',
+          'rating': '8.4',
         }),
         throwsA(isA<SchemaValidationException>()),
       );

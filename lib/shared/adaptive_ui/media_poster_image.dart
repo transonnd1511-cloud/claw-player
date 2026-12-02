@@ -1,0 +1,131 @@
+import 'package:material_ui/material_ui.dart';
+
+/// Renders poster artwork inside a rounded [ClipRRect] with optional top-left
+/// quality/status [badge] and top-right [rating] pill overlays.
+class MediaPosterImage extends StatelessWidget {
+  const MediaPosterImage({
+    super.key,
+    required this.posterUrl,
+    required this.fallbackIcon,
+    this.rating,
+    this.badge,
+  });
+
+  final String? posterUrl;
+  final IconData fallbackIcon;
+  final double? rating;
+  final String? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final trimmedBadge = badge?.trim();
+    final hasBadge = trimmedBadge != null && trimmedBadge.isNotEmpty;
+    final hasRating = rating != null && rating! > 0;
+
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          posterUrl != null && posterUrl!.trim().isNotEmpty
+              ? Image.network(
+                  posterUrl!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => _PosterFallback(icon: fallbackIcon),
+                )
+              : _PosterFallback(icon: fallbackIcon),
+          if (hasBadge || hasRating)
+            Positioned(
+              top: 6,
+              left: 6,
+              right: 6,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  if (hasBadge)
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primaryContainer
+                              .withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          trimmedBadge,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: theme.colorScheme.onPrimaryContainer,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    const SizedBox.shrink(),
+                  if (hasRating) ...[
+                    if (hasBadge) const SizedBox(width: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.star,
+                            size: 12,
+                            color: Colors.amber,
+                          ),
+                          const SizedBox(width: 2),
+                          Text(
+                            rating!.toStringAsFixed(1),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PosterFallback extends StatelessWidget {
+  const _PosterFallback({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      child: Center(
+        child: Icon(
+          icon,
+          size: 36,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
