@@ -40,9 +40,13 @@ class RepoManagerService {
   ///
   /// Returns `null` if [url] is not registered. On `304 Not Modified`, updates
   /// `lastSyncedAt` and returns the cached [SourceRepo] without wiping plugin
-  /// cache or overrides. On `200`, refreshes manifest, ETag, and payloads while
-  /// preserving existing `overrideConfigJson`.
-  Future<SourceRepo?> syncRepository(String url) async {
+  /// cache or overrides. When [forceRefresh] is `true`, bypasses `If-None-Match`
+  /// and re-downloads all plugin scripts. On `200`, refreshes manifest, ETag,
+  /// and payloads while preserving existing `overrideConfigJson`.
+  Future<SourceRepo?> syncRepository(
+    String url, {
+    bool forceRefresh = false,
+  }) async {
     final existing = await (_db.select(_db.repositories)
           ..where((t) => t.url.equals(url)))
         .getSingleOrNull();
@@ -51,8 +55,9 @@ class RepoManagerService {
     }
 
     final headers = <String, dynamic>{
-      if (existing.etag != null && existing.etag!.isNotEmpty)
+      if (!forceRefresh && existing.etag != null && existing.etag!.isNotEmpty)
         'If-None-Match': existing.etag!,
+      if (forceRefresh) 'Cache-Control': 'no-cache',
     };
 
     final response = await _dio.get<dynamic>(

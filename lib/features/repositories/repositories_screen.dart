@@ -95,7 +95,9 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   Future<void> _syncRepository(Repository repo) async {
     setState(() => _syncingUrls.add(repo.url));
     try {
-      final updated = await ref.read(repoManagerProvider).syncRepository(repo.url);
+      final updated = await ref
+          .read(repoManagerProvider)
+          .syncRepository(repo.url, forceRefresh: true);
       _invalidatePluginProviders(repo.url);
       if (mounted) {
         final name = updated?.repoName ?? repo.repoName;

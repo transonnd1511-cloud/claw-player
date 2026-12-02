@@ -29,6 +29,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _isLoading = false;
   bool _isLoadingMore = false;
   String? _loadedPluginId;
+  String? _loadedPluginFingerprint;
   PluginType? _loadedType;
   Object? _error;
 
@@ -80,6 +81,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return plugins.first;
   }
 
+  String _pluginFingerprint(PluginsCacheData plugin) {
+    return '${plugin.version}:${plugin.scriptPayload.hashCode}:${plugin.overrideConfigJson ?? ''}';
+  }
+
   void _ensureLoaded(PluginsCacheData? activePlugin) {
     if (activePlugin == null) {
       if (_loadedPluginId != null ||
@@ -91,6 +96,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           if (!mounted) return;
           setState(() {
             _loadedPluginId = null;
+            _loadedPluginFingerprint = null;
             _loadedType = _selectedType;
             _items = const [];
             _channels = const [];
@@ -104,7 +110,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
 
+    final fingerprint = _pluginFingerprint(activePlugin);
     if (_loadedPluginId == activePlugin.pluginId &&
+        _loadedPluginFingerprint == fingerprint &&
         _loadedType == _selectedType) {
       return;
     }
@@ -120,6 +128,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         _loadedPluginId == plugin.pluginId && _loadedType == _selectedType;
     setState(() {
       _loadedPluginId = plugin.pluginId;
+      _loadedPluginFingerprint = _pluginFingerprint(plugin);
       _loadedType = _selectedType;
       _isLoading = true;
       _error = null;
