@@ -18,6 +18,23 @@
         "imageCdn": "https://phimimg.com",
         "searchLimit": 24
       }
+    },
+    {
+      "id": "mangadex-comic",
+      "name": "MangaDex (VI/EN)",
+      "type": "comic",
+      "version": "1.0.0",
+      "iconUrl": "https://mangadex.org/favicon.ico",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/mangadex.js",
+      "config": {
+        "baseUrl": "https://api.mangadex.org",
+        "uploadsUrl": "https://uploads.mangadex.org",
+        "lang": "vi",
+        "fallbackLang": "en",
+        "dataSaver": false,
+        "pageSize": 24
+      }
     }
   ]
 }
