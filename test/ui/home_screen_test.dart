@@ -465,7 +465,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('No sources enabled'), findsOneWidget);
-      await tester.tap(find.text('Manage Sources'));
+      await tester.tap(find.text('Chọn nguồn'));
       await tester.pumpAndSettle();
 
       expect(navigatedRoutes, ['/sources']);
@@ -574,7 +574,7 @@ void main() {
         expect(find.text('2026 • Sci-Fi'), findsOneWidget);
         expect(find.text('9.2'), findsOneWidget);
         expect(find.text('4K'), findsOneWidget);
-        expect(find.text('Watch / Details'), findsOneWidget);
+        expect(find.text('Xem ngay'), findsOneWidget);
 
         // Continue Watching (filtered to active pluginId)
         expect(
@@ -599,8 +599,8 @@ void main() {
         expect(find.text('Trending Movie'), findsOneWidget);
         expect(find.text('Xem tất cả'), findsOneWidget);
 
-        // Tapping Watch / Details navigates to hero item detail
-        await tester.tap(find.text('Watch / Details'));
+        // Tapping Xem ngay navigates to hero item detail
+        await tester.tap(find.text('Xem ngay'));
         await tester.pumpAndSettle();
         expect(navigatedRoutes, ['/movie/movie-js/hero-1']);
 

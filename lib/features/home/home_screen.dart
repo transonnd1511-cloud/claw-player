@@ -992,7 +992,7 @@ class _EmptySourceState extends StatelessWidget {
             FilledButton.icon(
               onPressed: onAddSource,
               icon: const Icon(Icons.add_link),
-              label: const Text('Manage Sources'),
+              label: const Text('Chọn nguồn'),
             ),
           ],
         ),

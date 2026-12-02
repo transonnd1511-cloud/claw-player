@@ -114,7 +114,7 @@ class _SourcePickerContent extends StatelessWidget {
                   Navigator.of(context).pop('__manage_sources__');
                 },
                 icon: const Icon(Icons.tune, size: 18),
-                label: const Text('Manage Sources'),
+                label: const Text('Quản lý'),
               ),
             ],
           ),
@@ -140,6 +140,10 @@ class _SourcePickerContent extends StatelessWidget {
                     ListTile(
                       autofocus: autofocusActive &&
                           plugin.pluginId == activePlugin.pluginId,
+                      selected: plugin.pluginId == activePlugin.pluginId,
+                      selectedTileColor:
+                          theme.colorScheme.primary.withValues(alpha: 0.22),
+                      selectedColor: Colors.white,
                       leading: PluginLogoAvatar(
                         iconUrl: plugin.iconUrl,
                         type: plugin.type,
@@ -151,12 +155,6 @@ class _SourcePickerContent extends StatelessWidget {
                       subtitle: Text(
                         '${plugin.format.toUpperCase()} • v${plugin.version}',
                       ),
-                      trailing: plugin.pluginId == activePlugin.pluginId
-                          ? Icon(
-                              Icons.check_circle,
-                              color: theme.colorScheme.primary,
-                            )
-                          : null,
                       onTap: () => Navigator.of(context).pop(plugin.pluginId),
                     ),
                 ],

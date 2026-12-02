@@ -403,7 +403,7 @@ class _HeroBanner extends StatelessWidget {
                                 FilledButton.icon(
                                   onPressed: onTap,
                                   icon: const Icon(Icons.play_arrow_rounded),
-                                  label: const Text('Watch / Details'),
+                                  label: const Text('Xem ngay'),
                                 ),
                               ],
                             ),

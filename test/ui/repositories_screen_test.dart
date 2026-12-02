@@ -394,11 +394,11 @@ void main() {
         findsNothing,
       );
 
-      // Select Delta IPTV via 'Dùng nguồn này' button.
+      // Select Delta IPTV via 'Chọn' button.
       final container = ProviderScope.containerOf(
         tester.element(find.byType(RepositoriesScreen)),
       );
-      await tester.tap(find.text('Dùng nguồn này'));
+      await tester.tap(find.text('Chọn'));
       await tester.pumpAndSettle();
 
       expect(container.read(activePluginIdProvider), 'delta-iptv');

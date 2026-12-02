@@ -610,28 +610,15 @@ class _ActiveSourceCard extends StatelessWidget {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: theme.colorScheme.primaryContainer,
+                                  color: theme.colorScheme.primary,
                                   borderRadius: BorderRadius.circular(6),
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.check_circle,
-                                      size: 13,
-                                      color: theme.colorScheme.primary,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Đang dùng',
-                                      style:
-                                          theme.textTheme.labelSmall?.copyWith(
-                                        color: theme
-                                            .colorScheme.onPrimaryContainer,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
+                                child: Text(
+                                  'Đang dùng',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                           ],
@@ -659,7 +646,7 @@ class _ActiveSourceCard extends StatelessWidget {
                     FilledButton.tonalIcon(
                       onPressed: onSelect,
                       icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                      label: const Text('Dùng nguồn này'),
+                      label: const Text('Chọn'),
                     ),
                   OutlinedButton.icon(
                     onPressed: onEditConfig,
