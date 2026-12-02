@@ -78,6 +78,82 @@ function mapMovieItem(item, cdnBase) {
   };
 }
 
+async function getHomeSections() {
+  const { baseUrl, imageCdn } = getConfig();
+  Claw.log('info', 'KKPhim getHomeSections');
+
+  const specs = [
+    {
+      id: 'hero-latest',
+      title: 'Phim Mới Nổi Bật',
+      categoryId: 'danh-sach/phim-moi-cap-nhat',
+      layout: 'hero',
+      path: 'danh-sach/phim-moi-cap-nhat?page=1',
+    },
+    {
+      id: 'top-movies',
+      title: 'Top Phim Lẻ Đánh Giá Cao',
+      categoryId: 'v1/api/danh-sach/phim-le?sort_field=tmdb.vote_average&sort_type=desc',
+      layout: 'horizontal',
+      path: 'v1/api/danh-sach/phim-le?sort_field=tmdb.vote_average&sort_type=desc&page=1&limit=12',
+    },
+    {
+      id: 'top-series',
+      title: 'Top Phim Bộ Đánh Giá Cao',
+      categoryId: 'v1/api/danh-sach/phim-bo?sort_field=tmdb.vote_average&sort_type=desc',
+      layout: 'horizontal',
+      path: 'v1/api/danh-sach/phim-bo?sort_field=tmdb.vote_average&sort_type=desc&page=1&limit=12',
+    },
+    {
+      id: 'series-latest',
+      title: 'Phim Bộ Mới',
+      categoryId: 'v1/api/danh-sach/phim-bo',
+      layout: 'horizontal',
+      path: 'v1/api/danh-sach/phim-bo?page=1&limit=12',
+    },
+    {
+      id: 'movies-latest',
+      title: 'Phim Lẻ Mới',
+      categoryId: 'v1/api/danh-sach/phim-le',
+      layout: 'horizontal',
+      path: 'v1/api/danh-sach/phim-le?page=1&limit=12',
+    },
+    {
+      id: 'anime-latest',
+      title: 'Hoạt Hình & Anime',
+      categoryId: 'v1/api/danh-sach/hoat-hinh',
+      layout: 'horizontal',
+      path: 'v1/api/danh-sach/hoat-hinh?page=1&limit=12',
+    },
+  ];
+
+  const results = await Promise.all(
+    specs.map(async (spec) => {
+      try {
+        const json = await fetchJson(`${baseUrl}/${spec.path}`);
+        const payload =
+          (json && json.data && Array.isArray(json.data.items)) ? json.data : json;
+        const cdnBase = String(
+          (payload && payload.APP_DOMAIN_CDN_IMAGE) || imageCdn,
+        ).replace(/\/+$/, '');
+        const rawItems = Array.isArray(payload && payload.items) ? payload.items : [];
+        return {
+          id: spec.id,
+          title: spec.title,
+          categoryId: spec.categoryId,
+          layout: spec.layout,
+          items: rawItems.slice(0, 12).map((item) => mapMovieItem(item, cdnBase)),
+        };
+      } catch (err) {
+        Claw.log('warn', `Section ${spec.id} failed: ${err.message || err}`);
+        return null;
+      }
+    }),
+  );
+
+  return results.filter((s) => s && s.items.length > 0);
+}
+
 async function getCategories() {
   const { baseUrl } = getConfig();
   const categories = [
@@ -276,6 +352,7 @@ async function getStream(episodeId) {
 }
 
 module.exports = {
+  getHomeSections,
   getCategories,
   getHome,
   search,
