@@ -358,6 +358,51 @@ describe('devtools/cli/claw-test.mjs & templates', () => {
     );
   });
 
+  it('validates getHomeSections output in Array, { sections }, and null formats', () => {
+    assert.equal(
+      validateOutputSchema('getHomeSections', [
+        {
+          id: 'hero',
+          title: 'Nổi bật',
+          layout: 'hero',
+          items: [{ id: 'm1', title: 'Featured', rating: 8.9, badge: 'FHD' }],
+        },
+        {
+          id: 'top-phim-le',
+          title: 'Top Phim Lẻ',
+          categoryId: 'phim-le',
+          items: [{ id: 'm2', title: 'Movie Two' }],
+        },
+      ]),
+      'MediaSection[]',
+    );
+    assert.equal(
+      validateOutputSchema('getHomeSections', {
+        sections: [
+          {
+            id: 'phim-bo',
+            title: 'Phim Bộ',
+            items: [],
+          },
+        ],
+      }),
+      'MediaSection[]',
+    );
+    assert.equal(validateOutputSchema('getHomeSections', null), 'MediaSection[]');
+    assert.throws(
+      () => validateOutputSchema('getHomeSections', [{ id: 's1', items: [] }]),
+      /title/,
+    );
+    assert.throws(
+      () => validateOutputSchema('getHomeSections', [{ id: 's1', title: 'No items' }]),
+      /items/,
+    );
+    assert.throws(
+      () => validateOutputSchema('getHomeSections', { categories: [] }),
+      /sections/,
+    );
+  });
+
   it('validates optional rating, ratingSource, and badge on MediaItem and MediaDetail', () => {
     assert.equal(
       validateOutputSchema('getHome', {

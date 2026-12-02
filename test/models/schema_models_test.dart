@@ -147,6 +147,83 @@ void main() {
         throwsA(isA<SchemaValidationException>()),
       );
     });
+
+    test('MediaSection parses List, { sections }, null, defaults layout, and round-trips toJson', () {
+      final single = MediaSection.fromJson({
+        'id': 'top-phim-le',
+        'title': 'Top Phim Lẻ',
+        'categoryId': 'phim-le',
+        'items': [
+          {
+            'id': 'm1',
+            'title': 'Inception',
+            'rating': 8.8,
+            'badge': 'FHD',
+          },
+        ],
+      });
+      expect(single.id, 'top-phim-le');
+      expect(single.title, 'Top Phim Lẻ');
+      expect(single.categoryId, 'phim-le');
+      expect(single.layout, 'horizontal');
+      expect(single.items, hasLength(1));
+      expect(single.items.single.title, 'Inception');
+
+      final roundTripped = MediaSection.fromJson(single.toJson());
+      expect(roundTripped.id, 'top-phim-le');
+      expect(roundTripped.categoryId, 'phim-le');
+      expect(roundTripped.layout, 'horizontal');
+      expect(roundTripped.items.single.badge, 'FHD');
+
+      final fromList = MediaSection.listFromPayload([
+        {
+          'id': 'hero',
+          'title': 'Nổi bật',
+          'layout': 'hero',
+          'items': [
+            {'id': 'h1', 'title': 'Featured Movie'},
+          ],
+        },
+      ]);
+      expect(fromList, hasLength(1));
+      expect(fromList.single.layout, 'hero');
+      expect(fromList.single.categoryId, isNull);
+      expect(fromList.single.toJson().containsKey('categoryId'), isFalse);
+
+      final fromMap = MediaSection.listFromPayload({
+        'sections': [
+          {
+            'id': 'phim-bo',
+            'title': 'Phim Bộ',
+            'items': <dynamic>[],
+          },
+        ],
+      });
+      expect(fromMap, hasLength(1));
+      expect(fromMap.single.id, 'phim-bo');
+      expect(fromMap.single.items, isEmpty);
+
+      expect(MediaSection.listFromPayload(null), isEmpty);
+
+      expect(
+        () => MediaSection.listFromPayload([
+          {'id': 'missing-title', 'items': <dynamic>[]},
+        ]),
+        throwsA(isA<SchemaValidationException>()),
+      );
+      expect(
+        () => MediaSection.listFromPayload({
+          'sections': [
+            {'id': 's1', 'title': 'Missing Items'},
+          ],
+        }),
+        throwsA(isA<SchemaValidationException>()),
+      );
+      expect(
+        () => MediaSection.listFromPayload({'items': <dynamic>[]}),
+        throwsA(isA<SchemaValidationException>()),
+      );
+    });
   });
 
   group('MediaDetail, EpisodeServer, Episode, Chapter', () {

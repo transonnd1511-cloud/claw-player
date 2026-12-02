@@ -51,6 +51,10 @@ class _FakePluginRepository implements PluginRepository {
   Future<List<MediaCategory>> getCategories(String pluginId) async => const [];
 
   @override
+  Future<List<MediaSection>> getHomeSections(String pluginId) async =>
+      const [];
+
+  @override
   Future<StreamResult> getStream(String pluginId, String episodeId) {
     throw UnimplementedError('getStream not stubbed');
   }

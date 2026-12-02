@@ -516,6 +516,90 @@ https://stream.example/vtv1.m3u8
       jsHandler = (call, rt) => null;
       expect(await repository.getCategories('movie-js'), isEmpty);
     });
+
+    test('getHomeSections returns parsed sections when exported (List or Map)', () async {
+      jsHandler = (call, rt) {
+        expect(call.functionName, 'getHomeSections');
+        expect(call.args, isEmpty);
+        return [
+          {
+            'id': 'hero',
+            'title': 'Nổi bật',
+            'layout': 'hero',
+            'items': [
+              {'id': 'h1', 'title': 'Hero Film', 'rating': 9.1, 'badge': '4K'},
+            ],
+          },
+          {
+            'id': 'top-phim-le',
+            'title': 'Top Phim Lẻ',
+            'categoryId': 'phim-le',
+            'items': [
+              {'id': 'm1', 'title': 'Movie One'},
+            ],
+          },
+        ];
+      };
+
+      final listSections = await repository.getHomeSections('movie-js');
+      expect(listSections, hasLength(2));
+      expect(listSections[0].id, 'hero');
+      expect(listSections[0].layout, 'hero');
+      expect(listSections[0].items.single.badge, '4K');
+      expect(listSections[1].categoryId, 'phim-le');
+      expect(listSections[1].layout, 'horizontal');
+
+      jsHandler = (call, rt) => {
+            'sections': [
+              {
+                'id': 'phim-bo',
+                'title': 'Phim Bộ',
+                'categoryId': 'phim-bo',
+                'items': [
+                  {'id': 's1', 'title': 'Series One'},
+                ],
+              },
+            ],
+          };
+      final mapSections = await repository.getHomeSections('movie-js');
+      expect(mapSections, hasLength(1));
+      expect(mapSections.single.id, 'phim-bo');
+      expect(mapSections.single.items.single.title, 'Series One');
+    });
+
+    test('getHomeSections returns empty list when not exported, null, or non-JS', () async {
+      jsHandler = (call, rt) => JsEvalResult(
+            jsonEncode({
+              '__clawOk': false,
+              'error': 'Plugin function "getHomeSections" is not exported.',
+            }),
+            null,
+          );
+      expect(await repository.getHomeSections('movie-js'), isEmpty);
+
+      jsHandler = (call, rt) => JsEvalResult(
+            jsonEncode({
+              '__clawOk': false,
+              'error': 'TypeError: target.getHomeSections is not a function',
+            }),
+            null,
+          );
+      expect(await repository.getHomeSections('movie-js'), isEmpty);
+
+      jsHandler = (call, rt) => JsEvalResult(
+            jsonEncode({
+              '__clawOk': false,
+              'error': 'ReferenceError: getHomeSections is undefined',
+            }),
+            null,
+          );
+      expect(await repository.getHomeSections('movie-js'), isEmpty);
+
+      jsHandler = (call, rt) => null;
+      expect(await repository.getHomeSections('movie-js'), isEmpty);
+
+      expect(await repository.getHomeSections('iptv-m3u'), isEmpty);
+    });
   });
 
   group('Comic & Novel JS plugin dispatch', () {

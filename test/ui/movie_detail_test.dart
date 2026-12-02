@@ -60,6 +60,10 @@ class _FakePluginRepository implements PluginRepository {
   Future<List<MediaCategory>> getCategories(String pluginId) async => const [];
 
   @override
+  Future<List<MediaSection>> getHomeSections(String pluginId) async =>
+      const [];
+
+  @override
   Future<PagedMediaResult> search(
     String pluginId,
     String query, {

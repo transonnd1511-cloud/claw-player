@@ -94,6 +94,66 @@ class MediaCategory {
       };
 }
 
+class MediaSection {
+  const MediaSection({
+    required this.id,
+    required this.title,
+    this.categoryId,
+    this.layout = 'horizontal',
+    required this.items,
+  });
+
+  factory MediaSection.fromJson(Map<String, dynamic> json) =>
+      _fromJson(json, '');
+
+  static MediaSection _fromJson(Map<String, dynamic> json, String prefix) {
+    return MediaSection(
+      id: requireString(json, 'id', prefix: prefix),
+      title: requireString(json, 'title', prefix: prefix),
+      categoryId: optionalString(json, 'categoryId', prefix: prefix),
+      layout: optionalString(json, 'layout', prefix: prefix) ?? 'horizontal',
+      items: parseModelList(
+        json,
+        'items',
+        MediaItem._fromJson,
+        prefix: prefix,
+      ),
+    );
+  }
+
+  static List<MediaSection> listFromPayload(dynamic raw) {
+    if (raw == null) {
+      return const [];
+    }
+    if (raw is List) {
+      return List<MediaSection>.unmodifiable([
+        for (var i = 0; i < raw.length; i++)
+          _fromJson(asJsonMap(raw[i], 'sections[$i]'), 'sections[$i]'),
+      ]);
+    }
+    final root = asJsonMap(raw, 'root');
+    return parseModelList(
+      root,
+      'sections',
+      _fromJson,
+    );
+  }
+
+  final String id;
+  final String title;
+  final String? categoryId;
+  final String layout;
+  final List<MediaItem> items;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        if (categoryId != null) 'categoryId': categoryId,
+        'layout': layout,
+        'items': items.map((item) => item.toJson()).toList(),
+      };
+}
+
 class PagedMediaResult {
   const PagedMediaResult({
     required this.items,

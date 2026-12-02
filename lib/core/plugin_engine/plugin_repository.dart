@@ -57,8 +57,31 @@ class PluginRepository {
   ///
   /// Gracefully returns an empty list if the plugin is non-JS, does not export
   /// `getCategories`, or returns `null`.
-  Future<List<MediaCategory>> getCategories(String pluginId) async {
-    const functionName = 'getCategories';
+  Future<List<MediaCategory>> getCategories(String pluginId) {
+    return _executeOptionalJsList(
+      pluginId: pluginId,
+      functionName: 'getCategories',
+      parse: MediaCategory.listFromPayload,
+    );
+  }
+
+  /// Fetches optional home sections for [pluginId] from JS plugins.
+  ///
+  /// Gracefully returns an empty list if the plugin is non-JS, does not export
+  /// `getHomeSections`, or returns `null`.
+  Future<List<MediaSection>> getHomeSections(String pluginId) {
+    return _executeOptionalJsList(
+      pluginId: pluginId,
+      functionName: 'getHomeSections',
+      parse: MediaSection.listFromPayload,
+    );
+  }
+
+  Future<List<T>> _executeOptionalJsList<T>({
+    required String pluginId,
+    required String functionName,
+    required List<T> Function(dynamic data) parse,
+  }) async {
     try {
       final plugin = await _requirePlugin(pluginId, functionName);
       if (plugin.format != 'js') {
@@ -68,7 +91,7 @@ class PluginRepository {
         plugin: plugin,
         functionName: functionName,
         args: const [],
-        parse: MediaCategory.listFromPayload,
+        parse: parse,
       );
     } on PluginExecutionException catch (error) {
       if (error.cause is PluginRuntimeException &&

@@ -3,8 +3,8 @@ import 'package:claw_media/core/app_config/app_config_model.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/features/home/home_sections_view.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
-import 'package:claw_media/shared/adaptive_ui/media_poster_image.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:flutter/services.dart';
@@ -13,8 +13,9 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Unified home feed with content-type tabs (`Movie`, `Comic`, `Novel`, `IPTV`),
-/// active plugin source switcher, responsive `TvFocusCard` grid, pagination,
-/// startup update banner, and fault-isolated error recovery.
+/// active plugin source switcher, sectioned explore view, responsive
+/// `TvFocusCard` grid, pagination, startup update banner, and fault-isolated
+/// error recovery.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -23,6 +24,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  static const String _exploreCategoryId = '__explore__';
+
   PluginType _selectedType = PluginType.movie;
   final Map<PluginType, String> _selectedPluginByType = {};
 
@@ -37,6 +40,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _hasNext = false;
   List<MediaItem> _items = const [];
   List<IptvChannel> _channels = const [];
+  List<MediaSection> _sections = const [];
   List<MediaCategory> _categories = const [];
   String? _selectedCategoryId;
   bool _updateBannerDismissed = false;
@@ -56,6 +60,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _selectedType = type;
       _items = const [];
       _channels = const [];
+      _sections = const [];
       _categories = const [];
       _selectedCategoryId = null;
       _error = null;
@@ -90,6 +95,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (_loadedPluginId != null ||
           _items.isNotEmpty ||
           _channels.isNotEmpty ||
+          _sections.isNotEmpty ||
           _categories.isNotEmpty ||
           _selectedCategoryId != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -100,6 +106,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             _loadedType = _selectedType;
             _items = const [];
             _channels = const [];
+            _sections = const [];
             _categories = const [];
             _selectedCategoryId = null;
             _error = null;
@@ -137,6 +144,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _items = const [];
       _channels = const [];
       if (!isSamePlugin) {
+        _sections = const [];
         _categories = const [];
         _selectedCategoryId = null;
       }
@@ -148,29 +156,61 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         final channels = await repo.getChannels(plugin.pluginId);
         if (!mounted || _loadedPluginId != plugin.pluginId) return;
         setState(() {
+          _sections = const [];
           _categories = const [];
           _selectedCategoryId = null;
           _channels = channels;
           _isLoading = false;
         });
       } else {
-        List<MediaCategory> categories;
-        try {
-          categories = await repo.getCategories(plugin.pluginId);
-        } catch (_) {
-          categories = const [];
-        }
+        final categoriesFuture = repo
+            .getCategories(plugin.pluginId)
+            .catchError((_) => const <MediaCategory>[]);
+        final sectionsFuture = repo
+            .getHomeSections(plugin.pluginId)
+            .catchError((_) => const <MediaSection>[]);
+
+        final categories = await categoriesFuture;
+        final sections = await sectionsFuture;
         if (!mounted || _loadedPluginId != plugin.pluginId) return;
 
-        final hasExistingSelection = _selectedCategoryId != null &&
-            categories.any((c) => c.id == _selectedCategoryId);
-        final effectiveCategoryId = categories.isEmpty
-            ? null
-            : (hasExistingSelection ? _selectedCategoryId : categories.first.id);
+        final String? effectiveCategoryId;
+        if (sections.isNotEmpty) {
+          if (_selectedCategoryId == _exploreCategoryId) {
+            effectiveCategoryId = _exploreCategoryId;
+          } else if (_selectedCategoryId != null &&
+              categories.any((c) => c.id == _selectedCategoryId)) {
+            effectiveCategoryId = _selectedCategoryId;
+          } else {
+            effectiveCategoryId = _exploreCategoryId;
+          }
+        } else {
+          final hasExistingSelection = _selectedCategoryId != null &&
+              categories.any((c) => c.id == _selectedCategoryId);
+          effectiveCategoryId = categories.isEmpty
+              ? null
+              : (hasExistingSelection
+                  ? _selectedCategoryId
+                  : categories.first.id);
+        }
 
-        if (_categories != categories ||
+        if (sections.isNotEmpty && effectiveCategoryId == _exploreCategoryId) {
+          setState(() {
+            _sections = sections;
+            _categories = categories;
+            _selectedCategoryId = effectiveCategoryId;
+            _items = const [];
+            _hasNext = false;
+            _isLoading = false;
+          });
+          return;
+        }
+
+        if (_sections != sections ||
+            _categories != categories ||
             _selectedCategoryId != effectiveCategoryId) {
           setState(() {
+            _sections = sections;
             _categories = categories;
             _selectedCategoryId = effectiveCategoryId;
           });
@@ -197,16 +237,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  Future<void> _selectCategory(
+  Future<void> _selectCategoryId(
     PluginsCacheData plugin,
-    MediaCategory category,
+    String categoryId,
   ) async {
-    if (_selectedCategoryId == category.id && !_isLoading && _error == null) {
+    if (_selectedCategoryId == categoryId && !_isLoading && _error == null) {
+      return;
+    }
+
+    if (categoryId == _exploreCategoryId && _sections.isNotEmpty) {
+      setState(() {
+        _selectedCategoryId = _exploreCategoryId;
+        _isLoading = false;
+        _isLoadingMore = false;
+        _error = null;
+      });
       return;
     }
 
     setState(() {
-      _selectedCategoryId = category.id;
+      _selectedCategoryId = categoryId;
       _isLoading = true;
       _isLoadingMore = false;
       _error = null;
@@ -218,10 +268,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     try {
       final pageResult = await ref
           .read(pluginRepositoryProvider)
-          .getHome(plugin.pluginId, page: 1, categoryId: category.id);
+          .getHome(plugin.pluginId, page: 1, categoryId: categoryId);
       if (!mounted ||
           _loadedPluginId != plugin.pluginId ||
-          _selectedCategoryId != category.id) {
+          _selectedCategoryId != categoryId) {
         return;
       }
       setState(() {
@@ -232,7 +282,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     } catch (error) {
       if (!mounted ||
           _loadedPluginId != plugin.pluginId ||
-          _selectedCategoryId != category.id) {
+          _selectedCategoryId != categoryId) {
         return;
       }
       setState(() {
@@ -336,6 +386,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       setState(() {
         _selectedPluginByType[_selectedType] = selectedId;
         _loadedPluginId = null;
+        _sections = const [];
         _categories = const [];
         _selectedCategoryId = null;
       });
@@ -411,17 +462,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           if (activePlugin != null &&
               _selectedType != PluginType.iptv &&
-              _categories.isNotEmpty)
+              (_sections.isNotEmpty || _categories.isNotEmpty))
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Row(
                 children: [
+                  if (_sections.isNotEmpty) ...[
+                    ChoiceChip(
+                      label: const Text('Khám phá'),
+                      selected: _selectedCategoryId == _exploreCategoryId,
+                      onSelected: (_) =>
+                          _selectCategoryId(activePlugin, _exploreCategoryId),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   for (final cat in _categories) ...[
                     ChoiceChip(
                       label: Text(cat.name),
                       selected: _selectedCategoryId == cat.id,
-                      onSelected: (_) => _selectCategory(activePlugin, cat),
+                      onSelected: (_) =>
+                          _selectCategoryId(activePlugin, cat.id),
                     ),
                     const SizedBox(width: 8),
                   ],
@@ -459,6 +520,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
                 if (_selectedType == PluginType.iptv) {
                   return _buildIptvGrid(activePlugin);
+                }
+
+                if (_sections.isNotEmpty &&
+                    _selectedCategoryId == _exploreCategoryId) {
+                  return HomeSectionsView(
+                    activePlugin: activePlugin,
+                    selectedType: _selectedType,
+                    sections: _sections,
+                    onNavigate: _navigate,
+                    onSelectCategory: (categoryId) =>
+                        _selectCategoryId(activePlugin, categoryId),
+                  );
                 }
 
                 return _buildMediaGrid(activePlugin);
@@ -505,19 +578,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             delegate: SliverChildBuilderDelegate(
               (context, index) {
                 final item = _items[index];
-                final encodedId = Uri.encodeComponent(item.id);
-                final route = _selectedType == PluginType.movie
-                    ? '/movie/${activePlugin.pluginId}/$encodedId'
-                    : '/reader/${activePlugin.pluginId}/$encodedId';
-                return _MediaPosterCard(
+                final effectiveType = item.type ?? _selectedType.name;
+                final route = buildMediaDetailRoute(
+                  activePlugin.pluginId,
+                  item.id,
+                  effectiveType,
+                );
+                return MediaPosterCard(
                   title: item.title,
                   subtitle: item.subtitle,
                   posterUrl: item.posterUrl,
                   rating: item.rating,
                   badge: item.badge,
-                  fallbackIcon: _selectedType == PluginType.movie
-                      ? Icons.movie_outlined
-                      : Icons.menu_book_outlined,
+                  fallbackIcon: mediaFallbackIconForType(effectiveType),
                   autofocus: index == 0,
                   onTap: () => _navigate(route),
                 );
@@ -638,83 +711,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _MediaPosterCard extends StatelessWidget {
-  const _MediaPosterCard({
-    required this.title,
-    this.subtitle,
-    this.posterUrl,
-    this.rating,
-    this.badge,
-    required this.fallbackIcon,
-    this.autofocus = false,
-    required this.onTap,
-  });
-
-  final String title;
-  final String? subtitle;
-  final String? posterUrl;
-  final double? rating;
-  final String? badge;
-  final IconData fallbackIcon;
-  final bool autofocus;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return TvFocusCard(
-      autofocus: autofocus,
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: MediaPosterImage(
-                posterUrl: posterUrl,
-                fallbackIcon: fallbackIcon,
-                rating: rating,
-                badge: badge,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

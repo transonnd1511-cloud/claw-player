@@ -945,6 +945,14 @@ function validateMediaCategory(json, prefix) {
   requireString(json, 'name', { prefix });
 }
 
+function validateMediaSection(json, prefix) {
+  requireString(json, 'id', { prefix });
+  requireString(json, 'title', { prefix });
+  optionalString(json, 'categoryId', { prefix });
+  optionalString(json, 'layout', { prefix });
+  parseModelList(json, 'items', validateMediaItem, { prefix });
+}
+
 function validateIptvChannel(json, prefix) {
   requireString(json, 'id', { prefix });
   requireString(json, 'name', { prefix });
@@ -981,6 +989,23 @@ export function validateOutputSchema(functionName, data) {
       const root = asJsonMap(data, 'root');
       parseModelList(root, 'categories', validateMediaCategory);
       return 'MediaCategory[]';
+    }
+    case 'getHomeSections': {
+      if (data === null) {
+        return 'MediaSection[]';
+      }
+      if (Array.isArray(data)) {
+        for (let i = 0; i < data.length; i++) {
+          validateMediaSection(
+            asJsonMap(data[i], `sections[${i}]`),
+            `sections[${i}]`,
+          );
+        }
+        return 'MediaSection[]';
+      }
+      const root = asJsonMap(data, 'root');
+      parseModelList(root, 'sections', validateMediaSection);
+      return 'MediaSection[]';
     }
     case 'getDetail': {
       const root = asJsonMap(data, 'root');
