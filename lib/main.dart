@@ -23,24 +23,38 @@ class ClawMediaApp extends ConsumerWidget {
 
   static ThemeData buildTheme() {
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFFE50914),
+      seedColor: const Color(0xFFE82A73),
       brightness: Brightness.dark,
+    ).copyWith(
+      primary: const Color(0xFFE82A73),
+      secondary: const Color(0xFF7B3FE4),
+      tertiary: const Color(0xFFFF6B2B),
     );
+    final navIndicatorColor = const Color(0xFFE82A73).withValues(alpha: 0.22);
+
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: const Color(0xFF0E1015),
+      scaffoldBackgroundColor: const Color(0xFF0E1219),
       cardTheme: CardThemeData(
-        color: const Color(0xFF171A21),
+        color: const Color(0xFF171D28),
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
         ),
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFF0E1015),
+        backgroundColor: Color(0xFF0E1219),
         surfaceTintColor: Colors.transparent,
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: const Color(0xFF121722),
+        indicatorColor: navIndicatorColor,
+      ),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: const Color(0xFF121722),
+        indicatorColor: navIndicatorColor,
       ),
     );
   }

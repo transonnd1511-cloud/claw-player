@@ -1,3 +1,4 @@
+import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -30,7 +31,8 @@ class TvFocusCard extends StatefulWidget {
 
 class _TvFocusCardState extends State<TvFocusCard> {
   static const double _focusedScale = 1.04;
-  static const double _borderWidth = 2.5;
+  static const double _defaultBorderWidth = 2.5;
+  static const double _tvBorderWidth = 3.0;
   static const Duration _animationDuration = Duration(milliseconds: 140);
 
   static const Map<ShortcutActivator, Intent> _shortcuts = {
@@ -64,7 +66,10 @@ class _TvFocusCardState extends State<TvFocusCard> {
 
   @override
   Widget build(BuildContext context) {
-    final primaryColor = Theme.of(context).colorScheme.primary;
+    final colorScheme = Theme.of(context).colorScheme;
+    final primaryColor = colorScheme.primary;
+    final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
+    final borderWidth = isTv ? _tvBorderWidth : _defaultBorderWidth;
     final cardPadding = widget.padding;
 
     return FocusableActionDetector(
@@ -94,8 +99,17 @@ class _TvFocusCardState extends State<TvFocusCard> {
             borderRadius: widget.borderRadius,
             border: Border.all(
               color: _isFocused ? primaryColor : Colors.transparent,
-              width: _borderWidth,
+              width: borderWidth,
             ),
+            boxShadow: _isFocused
+                ? [
+                    BoxShadow(
+                      color: colorScheme.primary.withValues(alpha: 0.42),
+                      blurRadius: 12,
+                      spreadRadius: 1,
+                    ),
+                  ]
+                : null,
           ),
           child: Material(
             type: MaterialType.transparency,

@@ -397,6 +397,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     GoRouter.maybeOf(context)?.go('/sources');
   }
 
+  Future<void> _openGenresPicker(
+    PluginsCacheData plugin,
+    List<MediaCategory> extraCategories,
+  ) async {
+    final picked = await showDialog<MediaCategory>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Thể loại'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: 480,
+              maxHeight: 360,
+            ),
+            child: SingleChildScrollView(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final cat in extraCategories)
+                    ChoiceChip(
+                      label: Text(cat.name),
+                      selected: _selectedCategoryId == cat.id,
+                      onSelected: (_) => Navigator.of(dialogContext).pop(cat),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Đóng'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (picked != null && mounted) {
+      await _selectCategoryId(plugin, picked.id);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final activePluginAsync = ref.watch(activePluginProvider);
@@ -416,6 +460,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         !isSwitchingPlugin &&
         activePlugin.type != PluginType.iptv.name &&
         (_sections.isNotEmpty || _categories.isNotEmpty);
+
+    final hasMoreCategories = _categories.length > 7;
+    final inlineCategories =
+        hasMoreCategories ? _categories.take(6).toList() : _categories;
+    final extraCategories = hasMoreCategories
+        ? _categories.skip(6).toList()
+        : const <MediaCategory>[];
+    MediaCategory? selectedExtraCategory;
+    if (hasMoreCategories) {
+      for (final cat in extraCategories) {
+        if (cat.id == _selectedCategoryId) {
+          selectedExtraCategory = cat;
+          break;
+        }
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -461,7 +521,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                     const SizedBox(width: 8),
                   ],
-                  for (final cat in _categories) ...[
+                  for (final cat in inlineCategories) ...[
                     ChoiceChip(
                       label: Text(cat.name),
                       selected: _selectedCategoryId == cat.id,
@@ -470,6 +530,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                     const SizedBox(width: 8),
                   ],
+                  if (hasMoreCategories)
+                    ChoiceChip(
+                      key: const Key('home-genres-picker-chip'),
+                      label: Text(
+                        selectedExtraCategory != null
+                            ? '${selectedExtraCategory.name} \u25BE'
+                            : 'Thể loại \u25BE',
+                      ),
+                      selected: selectedExtraCategory != null,
+                      onSelected: (_) =>
+                          _openGenresPicker(activePlugin, extraCategories),
+                    ),
                 ],
               ),
             ),

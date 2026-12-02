@@ -32,6 +32,39 @@ class MediaPosterImage extends StatelessWidget {
               ? Image.network(
                   posterUrl!,
                   fit: BoxFit.cover,
+                  frameBuilder: (
+                    context,
+                    child,
+                    frame,
+                    wasSynchronouslyLoaded,
+                  ) {
+                    if (wasSynchronouslyLoaded) {
+                      return child;
+                    }
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                theme.colorScheme.surfaceContainerHigh,
+                                theme.colorScheme.surfaceContainerHighest,
+                              ],
+                            ),
+                          ),
+                        ),
+                        AnimatedOpacity(
+                          opacity: frame == null ? 0.0 : 1.0,
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeOut,
+                          child: child,
+                        ),
+                      ],
+                    );
+                  },
                   errorBuilder: (_, _, _) => _PosterFallback(icon: fallbackIcon),
                 )
               : _PosterFallback(icon: fallbackIcon),

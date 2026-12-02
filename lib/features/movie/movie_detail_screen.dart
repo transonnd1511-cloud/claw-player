@@ -31,10 +31,13 @@ class MovieDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
+  static const int _episodeRangeSize = 50;
+
   bool _isLoading = true;
   Object? _error;
   MediaDetail? _detail;
   int _selectedServerIndex = 0;
+  int _selectedEpisodeRangeIndex = 0;
 
   bool _isFavorite = false;
   bool _isTogglingFavorite = false;
@@ -91,6 +94,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
       setState(() {
         _detail = detail;
         _selectedServerIndex = 0;
+        _selectedEpisodeRangeIndex = 0;
         _isLoading = false;
       });
     } catch (error) {
@@ -259,6 +263,20 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
     final episodes =
         servers.isEmpty ? const <Episode>[] : servers[activeServerIndex].episodes;
 
+    final hasRanges = episodes.length > _episodeRangeSize;
+    final rangeCount = hasRanges
+        ? (episodes.length + _episodeRangeSize - 1) ~/ _episodeRangeSize
+        : 1;
+    final activeRangeIndex = hasRanges
+        ? _selectedEpisodeRangeIndex.clamp(0, rangeCount - 1)
+        : 0;
+    final rangeStart = activeRangeIndex * _episodeRangeSize;
+    final rangeEnd =
+        (rangeStart + _episodeRangeSize).clamp(0, episodes.length);
+    final visibleEpisodes = hasRanges
+        ? episodes.sublist(rangeStart, rangeEnd)
+        : episodes;
+
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
@@ -296,7 +314,10 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                             label: Text(servers[i].name),
                             selected: i == activeServerIndex,
                             onSelected: (_) {
-                              setState(() => _selectedServerIndex = i);
+                              setState(() {
+                                _selectedServerIndex = i;
+                                _selectedEpisodeRangeIndex = 0;
+                              });
                             },
                           ),
                           const SizedBox(width: 8),
@@ -311,9 +332,37 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Text(
-                'Episodes (${episodes.length})',
-                style: Theme.of(context).textTheme.titleMedium,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Episodes (${episodes.length})',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  if (hasRanges) ...[
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < rangeCount; i++) ...[
+                            ChoiceChip(
+                              key: Key('movie-episode-range-$i'),
+                              label: Text(
+                                '${i * _episodeRangeSize + 1}\u2013${((i + 1) * _episodeRangeSize).clamp(1, episodes.length)}',
+                              ),
+                              selected: i == activeRangeIndex,
+                              onSelected: (_) {
+                                setState(() => _selectedEpisodeRangeIndex = i);
+                              },
+                            ),
+                            if (i < rangeCount - 1) const SizedBox(width: 8),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -336,7 +385,8 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                 ),
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
-                    final episode = episodes[index];
+                    final episode = visibleEpisodes[index];
+                    final globalIndex = rangeStart + index;
                     final isResolving = _resolvingEpisodeId == episode.id;
                     final isLastWatched =
                         _historyEntry?.lastEpisodeOrChapterId == episode.id;
@@ -345,7 +395,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                       autofocus: index == 0,
                       onTap: _resolvingEpisodeId != null
                           ? null
-                          : () => _playEpisode(episode, index, episodes),
+                          : () => _playEpisode(episode, globalIndex, episodes),
                       child: Container(
                         decoration: BoxDecoration(
                           color: isLastWatched
@@ -405,7 +455,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                       ),
                     );
                   },
-                  childCount: episodes.length,
+                  childCount: visibleEpisodes.length,
                 ),
               ),
             ),

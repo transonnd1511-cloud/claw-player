@@ -1,7 +1,9 @@
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/features/player/player_episodes_sheet.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
+import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
@@ -542,5 +544,49 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
     await tester.pump();
     expect(find.text('Exit Fullscreen'), findsOneWidget);
+  });
+
+  testWidgets('showPlayerEpisodesSheet renders Dialog in TV mode', (
+    tester,
+  ) async {
+    int? pickedIndex;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TvModeScope(
+          isTv: true,
+          child: Builder(
+            builder: (context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () async {
+                  pickedIndex = await showPlayerEpisodesSheet(
+                    context,
+                    episodes: const [
+                      Episode(id: 'ep-1', name: 'Episode 1'),
+                      Episode(id: 'ep-2', name: 'Episode 2'),
+                    ],
+                    currentEpisodeIndex: 1,
+                  );
+                },
+                child: const Text('Open Episodes'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open Episodes'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Episodes (2)'), findsOneWidget);
+
+    await tester.tap(find.text('Episode 1'));
+    await tester.pumpAndSettle();
+
+    expect(pickedIndex, 0);
+    expect(find.byType(Dialog), findsNothing);
   });
 }

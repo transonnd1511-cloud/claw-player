@@ -229,6 +229,7 @@ class _HeroBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
+    final horizontalPadding = DeviceLayout.horizontalPadding(context);
     final trimmedBadge = item.badge?.trim();
     final hasBadge = trimmedBadge != null && trimmedBadge.isNotEmpty;
     final hasRating = item.rating != null && item.rating! > 0;
@@ -236,7 +237,7 @@ class _HeroBanner extends StatelessWidget {
         item.subtitle != null && item.subtitle!.trim().isNotEmpty;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      padding: EdgeInsets.fromLTRB(horizontalPadding, 12, horizontalPadding, 8),
       child: TvFocusCard(
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
@@ -473,6 +474,7 @@ class _HorizontalCarouselSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
+    final horizontalPadding = DeviceLayout.horizontalPadding(context);
     final listHeight = isTv ? 268.0 : 232.0;
     final cardWidth = isTv ? 168.0 : 138.0;
 
@@ -480,7 +482,12 @@ class _HorizontalCarouselSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            16,
+            horizontalPadding - 8,
+            8,
+          ),
           child: Row(
             children: [
               Expanded(
@@ -505,7 +512,7 @@ class _HorizontalCarouselSection extends StatelessWidget {
           height: listHeight,
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
             itemCount: itemCount,
             itemBuilder: (context, index) => Padding(
               padding: EdgeInsets.only(right: index < itemCount - 1 ? 12 : 0),

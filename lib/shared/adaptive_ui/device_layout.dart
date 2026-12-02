@@ -108,4 +108,14 @@ abstract final class DeviceLayout {
     }
     return DeviceLayoutMode.desktop;
   }
+
+  /// Returns recommended horizontal page padding for the active layout mode,
+  /// accounting for TV overscan safe margins.
+  static double horizontalPadding(BuildContext context) {
+    return switch (resolve(context)) {
+      DeviceLayoutMode.tv => 28.0,
+      DeviceLayoutMode.desktop => 20.0,
+      DeviceLayoutMode.mobile => 16.0,
+    };
+  }
 }

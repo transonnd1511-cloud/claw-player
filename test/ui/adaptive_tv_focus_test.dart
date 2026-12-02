@@ -163,6 +163,59 @@ void main() {
       expect(find.byType(NavigationRail), findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
     });
+
+    testWidgets('DeviceLayout.horizontalPadding returns 16, 20, and 28 for mobile, desktop, tv', (
+      tester,
+    ) async {
+      late double mobilePad;
+      late double desktopPad;
+      late double tvPad;
+
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              mobilePad = DeviceLayout.horizontalPadding(context);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      expect(mobilePad, 16.0);
+
+      tester.view.physicalSize = const Size(1200, 800);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              desktopPad = DeviceLayout.horizontalPadding(context);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      expect(desktopPad, 20.0);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TvModeScope(
+            isTv: true,
+            child: Builder(
+              builder: (context) {
+                tvPad = DeviceLayout.horizontalPadding(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      expect(tvPad, 28.0);
+    });
   });
 
   group('TvFocusCard D-pad navigation', () {
@@ -346,6 +399,50 @@ void main() {
       await tester.longPress(find.text('Interactive Card'));
       await tester.pumpAndSettle();
       expect(longPressCount, 1);
+    });
+
+    testWidgets('TvFocusCard uses 3.0 border width and primary glow shadow in TV mode', (
+      tester,
+    ) async {
+      const primaryColor = Color(0xFFE82A73);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: primaryColor,
+              brightness: Brightness.dark,
+            ).copyWith(primary: primaryColor),
+          ),
+          home: TvModeScope(
+            isTv: true,
+            child: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 160,
+                  height: 100,
+                  child: TvFocusCard(
+                    autofocus: true,
+                    onTap: () {},
+                    child: const Text('TV Card'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final container = tester.widget<AnimatedContainer>(
+        find.byType(AnimatedContainer),
+      );
+      final decoration = container.decoration! as BoxDecoration;
+      expect(decoration.border, Border.all(color: primaryColor, width: 3.0));
+      expect(decoration.boxShadow, isNotNull);
+      expect(decoration.boxShadow, hasLength(1));
+      expect(decoration.boxShadow!.single.blurRadius, 12);
+      expect(decoration.boxShadow!.single.spreadRadius, 1);
     });
   });
 }

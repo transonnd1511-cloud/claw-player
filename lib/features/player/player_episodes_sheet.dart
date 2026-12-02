@@ -1,13 +1,42 @@
+import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Shows an in-player modal bottom sheet listing [episodes] and returns the
-/// selected episode index, or `null` if dismissed.
+/// Shows an in-player episode picker (centered [Dialog] on TV, modal bottom
+/// sheet on mobile/desktop) listing [episodes] and returns the selected episode
+/// index, or `null` if dismissed.
 Future<int?> showPlayerEpisodesSheet(
   BuildContext context, {
   required List<Episode> episodes,
   required int? currentEpisodeIndex,
 }) {
+  final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
+
+  if (isTv) {
+    return showDialog<int>(
+      context: context,
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: const Color(0xFF16181D),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 520,
+              maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.72,
+            ),
+            child: _PlayerEpisodesSheet(
+              episodes: episodes,
+              currentEpisodeIndex: currentEpisodeIndex,
+              isDialog: true,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   return showModalBottomSheet<int>(
     context: context,
     backgroundColor: const Color(0xFF16181D),
@@ -19,6 +48,7 @@ Future<int?> showPlayerEpisodesSheet(
       return _PlayerEpisodesSheet(
         episodes: episodes,
         currentEpisodeIndex: currentEpisodeIndex,
+        isDialog: false,
       );
     },
   );
@@ -28,14 +58,18 @@ class _PlayerEpisodesSheet extends StatelessWidget {
   const _PlayerEpisodesSheet({
     required this.episodes,
     required this.currentEpisodeIndex,
+    required this.isDialog,
   });
 
   final List<Episode> episodes;
   final int? currentEpisodeIndex;
+  final bool isDialog;
 
   @override
   Widget build(BuildContext context) {
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.65;
+    final maxHeight = isDialog
+        ? double.infinity
+        : MediaQuery.sizeOf(context).height * 0.65;
     final colorScheme = Theme.of(context).colorScheme;
 
     return SafeArea(
@@ -75,8 +109,12 @@ class _PlayerEpisodesSheet extends StatelessWidget {
                 itemBuilder: (itemContext, index) {
                   final episode = episodes[index];
                   final isCurrent = index == currentEpisodeIndex;
+                  final shouldAutofocus = isDialog &&
+                      (isCurrent ||
+                          (currentEpisodeIndex == null && index == 0));
                   return ListTile(
                     key: ValueKey('player-episode-item-$index'),
+                    autofocus: shouldAutofocus,
                     selected: isCurrent,
                     selectedTileColor: colorScheme.primary.withValues(
                       alpha: 0.18,

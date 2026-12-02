@@ -343,6 +343,74 @@ void main() {
       expect(history.single.lastEpisodeOrChapterName, 'Pilot');
       expect(find.byType(VideoPlayerScreen), findsOneWidget);
     });
+
+    testWidgets(
+      'shows episode range chips (1–50, 51–60) when >50 episodes exist, switches ranges, and resets on server change',
+      (tester) async {
+        final sixtyEpisodes = List.generate(
+          60,
+          (i) => Episode(id: 'ep-${i + 1}', name: 'Ep ${i + 1}'),
+        );
+
+        fakeRepo.onGetDetail = (_, _) async => MediaDetail(
+              id: 'movie-long',
+              title: 'Long Running Series',
+              servers: [
+                EpisodeServer(
+                  name: 'Server Main',
+                  episodes: sixtyEpisodes,
+                ),
+                const EpisodeServer(
+                  name: 'Server Alt',
+                  episodes: [
+                    Episode(id: 'alt-1', name: 'Alt Ep 1'),
+                  ],
+                ),
+              ],
+            );
+
+        await tester.pumpWidget(
+          buildScope(
+            const MovieDetailScreen(
+              pluginId: 'movie-plugin',
+              itemId: 'movie-long',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Episodes (60)'), findsOneWidget);
+        expect(find.byKey(const Key('movie-episode-range-0')), findsOneWidget);
+        expect(find.byKey(const Key('movie-episode-range-1')), findsOneWidget);
+        expect(find.text('1\u201350'), findsOneWidget);
+        expect(find.text('51\u201360'), findsOneWidget);
+
+        expect(find.text('Ep 1'), findsOneWidget);
+        expect(find.text('Ep 51'), findsNothing);
+
+        await tester.ensureVisible(
+          find.byKey(const Key('movie-episode-range-1')),
+        );
+        await tester.tap(find.byKey(const Key('movie-episode-range-1')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Ep 51'), findsOneWidget);
+        expect(find.text('Ep 60'), findsOneWidget);
+        expect(find.text('Ep 1'), findsNothing);
+
+        // Switching servers resets selected range back to 0.
+        await tester.ensureVisible(find.text('Server Alt'));
+        await tester.tap(find.text('Server Alt'));
+        await tester.pumpAndSettle();
+        expect(find.text('Alt Ep 1'), findsOneWidget);
+        expect(find.byKey(const Key('movie-episode-range-0')), findsNothing);
+
+        await tester.tap(find.text('Server Main'));
+        await tester.pumpAndSettle();
+        expect(find.text('Ep 1'), findsOneWidget);
+        expect(find.text('Ep 51'), findsNothing);
+      },
+    );
   });
 
   group('IptvScreen', () {

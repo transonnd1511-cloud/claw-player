@@ -3,6 +3,7 @@ import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/home/home_screen.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
+import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -642,4 +643,92 @@ void main() {
       },
     );
   });
+
+  testWidgets(
+    'shows Thể loại ▾ picker chip when >7 categories exist and selects extra genre from dialog',
+    (tester) async {
+      final repo = _FakeHomePluginRepository()
+        ..categoriesResult = [
+          for (var i = 1; i <= 9; i++)
+            MediaCategory(id: 'cat-$i', name: 'Genre $i'),
+        ];
+
+      await tester.pumpWidget(buildTestApp(repo));
+      await tester.pumpAndSettle();
+
+      // First 6 categories are shown inline; 7..9 are behind Thể loại ▾ picker.
+      for (var i = 1; i <= 6; i++) {
+        expect(find.text('Genre $i'), findsOneWidget);
+      }
+      expect(find.text('Genre 7'), findsNothing);
+      expect(find.text('Genre 8'), findsNothing);
+      expect(find.text('Genre 9'), findsNothing);
+
+      final pickerFinder = find.byKey(const Key('home-genres-picker-chip'));
+      expect(pickerFinder, findsOneWidget);
+      expect(find.text('Thể loại \u25BE'), findsOneWidget);
+
+      await tester.ensureVisible(pickerFinder);
+      await tester.tap(pickerFinder);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Genre 7'), findsOneWidget);
+      expect(find.text('Genre 8'), findsOneWidget);
+      expect(find.text('Genre 9'), findsOneWidget);
+
+      await tester.tap(find.text('Genre 8'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(repo.getHomeCalls, [
+        ('movie-js', 1, 'cat-1'),
+        ('movie-js', 1, 'cat-8'),
+      ]);
+      expect(find.text('Item cat-8 p1'), findsOneWidget);
+      expect(find.text('Genre 8 \u25BE'), findsOneWidget);
+      final updatedChip = tester.widget<ChoiceChip>(pickerFinder);
+      expect(updatedChip.selected, isTrue);
+    },
+  );
+
+  testWidgets(
+    'showSourcePickerSheet renders a Dialog in TV mode (TvModeScope)',
+    (tester) async {
+      final repo = _FakeHomePluginRepository()
+        ..customItemsByPlugin = {
+          'movie-js': const [
+            MediaItem(id: 'm1', title: 'Movie Item One'),
+          ],
+          'comic-js': const [
+            MediaItem(id: 'c1', title: 'Comic Chapter One', type: 'comic'),
+          ],
+        };
+
+      await tester.pumpWidget(
+        TvModeScope(
+          isTv: true,
+          child: buildTestApp(
+            repo,
+            plugins: const [moviePlugin, comicPlugin],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('home-active-source-header')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('Chọn nguồn phát'), findsOneWidget);
+      expect(find.text('Comic JS'), findsOneWidget);
+
+      await tester.tap(find.text('Comic JS'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('Comic Chapter One'), findsOneWidget);
+    },
+  );
 }
