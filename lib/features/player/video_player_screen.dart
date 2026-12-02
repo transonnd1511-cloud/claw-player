@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/features/player/player_episodes_sheet.dart';
 import 'package:claw_media/shared/models/media_models.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -44,6 +46,20 @@ class VideoPlayerArgs {
   final int? initialEpisodeIndex;
 }
 
+enum _VideoAspectPreset {
+  contain('Contain', BoxFit.contain),
+  cover('Cover', BoxFit.cover),
+  fill('Fill', BoxFit.fill),
+  ratio16x9('16:9', BoxFit.contain);
+
+  const _VideoAspectPreset(this.label, this.fit);
+
+  final String label;
+  final BoxFit fit;
+}
+
+enum _VerticalDragMode { brightness, volume }
+
 class _ToggleOsdIntent extends Intent {
   const _ToggleOsdIntent();
 }
@@ -70,6 +86,14 @@ class _FocusOsdControlsIntent extends Intent {
 
 class _BackOrHideOsdIntent extends Intent {
   const _BackOrHideOsdIntent();
+}
+
+class _ToggleMuteIntent extends Intent {
+  const _ToggleMuteIntent();
+}
+
+class _ToggleFullscreenIntent extends Intent {
+  const _ToggleFullscreenIntent();
 }
 
 /// Video player powered by `media_kit` with HTTP header & external subtitle
@@ -135,8 +159,12 @@ class VideoPlayerScreen extends ConsumerStatefulWidget {
 
 class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   static const Duration _seekStep = Duration(seconds: 10);
+  static const Duration _skipIntroStep = Duration(seconds: 85);
   static const Duration _osdAutoHideDelay = Duration(seconds: 5);
   static const Duration _historySaveInterval = Duration(seconds: 10);
+  static const Duration _hudDisplayDuration = Duration(milliseconds: 1200);
+  static const int _autoNextSeconds = 5;
+  static const List<double> _playbackSpeeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
   late final AppDatabase _db;
   late final PluginRepository _pluginRepo;
@@ -151,6 +179,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   Timer? _historyTimer;
   Timer? _osdTimer;
+  Timer? _autoNextTimer;
+  Timer? _hudTimer;
 
   late List<StreamSource> _streams;
   late int _currentStreamIndex;
@@ -165,11 +195,35 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   bool _isBuffering = false;
   bool _isSwitchingEpisode = false;
   bool _pendingInitialSeek = false;
+  bool _isLocked = false;
+  bool _isFullscreen = false;
+  bool _isMuted = false;
+
+  double _playbackSpeed = 1.0;
+  _VideoAspectPreset _aspectPreset = _VideoAspectPreset.contain;
+  double _volume = 100.0;
+  double _volumeBeforeMute = 100.0;
+  double _brightness = 1.0;
+  int? _autoNextCountdown;
+  String? _hudMessage;
+  Offset? _lastDoubleTapPosition;
+  _VerticalDragMode? _verticalDragMode;
+
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   String? _playbackError;
 
   bool get _isIptv => widget.channels.isNotEmpty;
+
+  bool get _isMobilePlatform =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  bool get _hasNextEpisode =>
+      !_isIptv &&
+      widget.pluginId != null &&
+      _currentEpisodeIndex != null &&
+      _currentEpisodeIndex! + 1 < widget.episodes.length;
 
   IptvChannel? get _activeChannel {
     if (!_isIptv || widget.channels.isEmpty) return null;
@@ -200,6 +254,24 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     return _activeStream?.quality;
   }
 
+  void _applyPreferredOrientations(List<DeviceOrientation> orientations) {
+    try {
+      unawaited(
+        SystemChrome.setPreferredOrientations(orientations).catchError((_) {}),
+      );
+    } catch (_) {
+      // Ignore on platforms or test harnesses without orientation support.
+    }
+  }
+
+  void _applySystemUiMode(SystemUiMode mode) {
+    try {
+      unawaited(SystemChrome.setEnabledSystemUIMode(mode).catchError((_) {}));
+    } catch (_) {
+      // Ignore on platforms or test harnesses without system UI support.
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -213,11 +285,28 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         ? 0
         : widget.initialIndex.clamp(0, _streams.length - 1);
     _currentEpisodeIndex = widget.initialEpisodeIndex;
+    if (_currentEpisodeIndex == null &&
+        widget.episodes.isNotEmpty &&
+        widget.episodeId != null) {
+      final matched = widget.episodes.indexWhere(
+        (ep) => ep.id == widget.episodeId,
+      );
+      if (matched >= 0) {
+        _currentEpisodeIndex = matched;
+      }
+    }
     _currentEpisodeId = widget.episodeId;
     _currentEpisodeName = widget.episodeName;
     if (widget.initialPositionSeconds > 0) {
       _position = Duration(seconds: widget.initialPositionSeconds);
       _pendingInitialSeek = true;
+    }
+
+    if (_isMobilePlatform) {
+      _applyPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
     }
 
     _initPlayer();
@@ -271,8 +360,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         }),
       );
       _subscriptions.add(
+        player.stream.completed.listen((completed) {
+          if (!mounted) return;
+          if (completed) {
+            _maybeStartAutoNext();
+          } else {
+            _cancelAutoNext();
+          }
+        }),
+      );
+      _subscriptions.add(
         player.stream.error.listen((error) {
           if (!mounted || error.trim().isEmpty) return;
+          _cancelAutoNext();
           setState(() => _playbackError = error);
         }),
       );
@@ -294,44 +394,41 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         final channel = _activeChannel;
         if (channel == null) return;
         await player.open(
-          mk.Media(
-            channel.streamUrl,
-            httpHeaders: channel.headers,
-          ),
+          mk.Media(channel.streamUrl, httpHeaders: channel.headers),
         );
       } else {
         final source = _activeStream;
         if (source == null) return;
-        await player.open(
-          mk.Media(
-            source.url,
-            httpHeaders: source.headers,
-          ),
-        );
+        await player.open(mk.Media(source.url, httpHeaders: source.headers));
         if (resumeAt != null && resumeAt > Duration.zero) {
           await player.seek(resumeAt);
         } else if (_pendingInitialSeek && widget.initialPositionSeconds > 0) {
           await player.seek(Duration(seconds: widget.initialPositionSeconds));
         }
 
+        if (_playbackSpeed != 1.0) {
+          await player.setRate(_playbackSpeed);
+        }
+
         if (source.subtitles.isNotEmpty) {
-          final subIndex = (_selectedSubtitleIndex >= 0 &&
+          final subIndex =
+              (_selectedSubtitleIndex >= 0 &&
                   _selectedSubtitleIndex < source.subtitles.length)
               ? _selectedSubtitleIndex
               : 0;
           _selectedSubtitleIndex = subIndex;
           final sub = source.subtitles[subIndex];
           await player.setSubtitleTrack(
-            mk.SubtitleTrack.uri(
-              sub.url,
-              title: sub.label,
-              language: sub.lang,
-            ),
+            mk.SubtitleTrack.uri(sub.url, title: sub.label, language: sub.lang),
           );
         } else {
           _selectedSubtitleIndex = -1;
           await player.setSubtitleTrack(mk.SubtitleTrack.no());
         }
+      }
+
+      if (_isMuted || _volume != 100.0) {
+        await player.setVolume(_isMuted ? 0 : _volume);
       }
     } catch (error) {
       if (mounted) {
@@ -392,7 +489,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   void _scheduleOsdHide() {
     _osdTimer?.cancel();
-    if (!_osdVisible || !_isPlaying) return;
+    if (_isLocked || !_osdVisible || !_isPlaying) return;
     _osdTimer = Timer(_osdAutoHideDelay, () {
       if (!mounted) return;
       setState(() => _osdVisible = false);
@@ -401,6 +498,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   }
 
   void _toggleOsd() {
+    if (_isLocked) return;
     setState(() => _osdVisible = !_osdVisible);
     if (_osdVisible) {
       _scheduleOsdHide();
@@ -411,10 +509,58 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   }
 
   void _revealOsd() {
+    if (_isLocked) return;
     if (!_osdVisible) {
       setState(() => _osdVisible = true);
     }
     _scheduleOsdHide();
+  }
+
+  void _showHud(String message) {
+    _hudTimer?.cancel();
+    setState(() => _hudMessage = message);
+    _hudTimer = Timer(_hudDisplayDuration, () {
+      if (!mounted) return;
+      setState(() => _hudMessage = null);
+    });
+  }
+
+  void _maybeStartAutoNext() {
+    if (!_hasNextEpisode || _isSwitchingEpisode || _playbackError != null) {
+      return;
+    }
+    if (_autoNextTimer?.isActive == true) {
+      return;
+    }
+    _autoNextTimer?.cancel();
+    setState(() => _autoNextCountdown = _autoNextSeconds);
+    _autoNextTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || _autoNextCountdown == null) {
+        timer.cancel();
+        return;
+      }
+      if (_autoNextCountdown! <= 1) {
+        timer.cancel();
+        _autoNextTimer = null;
+        final nextIndex = (_currentEpisodeIndex ?? -1) + 1;
+        setState(() => _autoNextCountdown = null);
+        if (nextIndex >= 0 && nextIndex < widget.episodes.length) {
+          unawaited(_switchToEpisode(nextIndex));
+        }
+      } else {
+        setState(() => _autoNextCountdown = _autoNextCountdown! - 1);
+      }
+    });
+  }
+
+  void _cancelAutoNext() {
+    _autoNextTimer?.cancel();
+    _autoNextTimer = null;
+    if (_autoNextCountdown != null && mounted) {
+      setState(() => _autoNextCountdown = null);
+    } else {
+      _autoNextCountdown = null;
+    }
   }
 
   Future<void> _togglePlayPause() async {
@@ -442,6 +588,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   Future<void> _switchChannel(int delta) async {
     if (widget.channels.length <= 1) return;
+    _cancelAutoNext();
     _revealOsd();
     final count = widget.channels.length;
     final nextIndex = (_currentChannelIndex + delta + count) % count;
@@ -454,20 +601,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     await _saveHistory(invalidateProvider: true);
   }
 
-  Future<void> _switchEpisode(int delta) async {
-    if (widget.episodes.length <= 1 ||
+  Future<void> _switchToEpisode(int targetIndex) async {
+    if (widget.episodes.isEmpty ||
         widget.pluginId == null ||
-        _currentEpisodeIndex == null ||
-        _isSwitchingEpisode) {
-      return;
-    }
-    final nextIndex = _currentEpisodeIndex! + delta;
-    if (nextIndex < 0 || nextIndex >= widget.episodes.length) {
+        _isSwitchingEpisode ||
+        targetIndex < 0 ||
+        targetIndex >= widget.episodes.length ||
+        targetIndex == _currentEpisodeIndex) {
       return;
     }
 
+    _cancelAutoNext();
     _revealOsd();
-    final nextEpisode = widget.episodes[nextIndex];
+    final nextEpisode = widget.episodes[targetIndex];
     setState(() => _isSwitchingEpisode = true);
     try {
       final result = await _pluginRepo.getStream(
@@ -476,7 +622,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _currentEpisodeIndex = nextIndex;
+        _currentEpisodeIndex = targetIndex;
         _currentEpisodeId = nextEpisode.id;
         _currentEpisodeName = nextEpisode.name;
         _streams = List<StreamSource>.of(result.streams);
@@ -496,6 +642,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         _playbackError = error.toString();
       });
     }
+  }
+
+  Future<void> _switchEpisode(int delta) async {
+    if (widget.episodes.length <= 1 || _currentEpisodeIndex == null) {
+      return;
+    }
+    await _switchToEpisode(_currentEpisodeIndex! + delta);
   }
 
   void _handleTrackStep(int delta) {
@@ -530,11 +683,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     }
     final sub = source.subtitles[index];
     await player.setSubtitleTrack(
-      mk.SubtitleTrack.uri(
-        sub.url,
-        title: sub.label,
-        language: sub.lang,
-      ),
+      mk.SubtitleTrack.uri(sub.url, title: sub.label, language: sub.lang),
     );
   }
 
@@ -636,6 +785,160 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _scheduleOsdHide();
   }
 
+  Future<void> _showSpeedSelector() async {
+    _osdTimer?.cancel();
+    final selected = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) {
+        return SimpleDialog(
+          title: const Text('Playback Speed'),
+          children: [
+            for (final speed in _playbackSpeeds)
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(dialogContext).pop(speed),
+                child: Row(
+                  children: [
+                    Icon(
+                      speed == _playbackSpeed
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 12),
+                    Text('${speed}x'),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+    if (selected != null && mounted) {
+      setState(() => _playbackSpeed = selected);
+      await _player?.setRate(selected);
+      if (mounted) {
+        _showHud('Speed: ${selected}x');
+      }
+    }
+    _scheduleOsdHide();
+  }
+
+  void _cycleAspectPreset() {
+    const presets = _VideoAspectPreset.values;
+    final next = presets[(_aspectPreset.index + 1) % presets.length];
+    setState(() => _aspectPreset = next);
+    _showHud('Aspect: ${next.label}');
+    _scheduleOsdHide();
+  }
+
+  Future<void> _showEpisodesSheet() async {
+    if (widget.episodes.isEmpty) return;
+    _osdTimer?.cancel();
+    final selectedIndex = await showPlayerEpisodesSheet(
+      context,
+      episodes: widget.episodes,
+      currentEpisodeIndex: _currentEpisodeIndex,
+    );
+    if (!mounted) return;
+    if (selectedIndex != null) {
+      await _switchToEpisode(selectedIndex);
+    }
+    _scheduleOsdHide();
+  }
+
+  void _lockScreen() {
+    _osdTimer?.cancel();
+    setState(() {
+      _isLocked = true;
+      _osdVisible = false;
+    });
+  }
+
+  void _unlockScreen() {
+    setState(() {
+      _isLocked = false;
+      _osdVisible = true;
+    });
+    _scheduleOsdHide();
+  }
+
+  void _handleDoubleTap(double viewportWidth) {
+    if (_isLocked || _isIptv || _lastDoubleTapPosition == null) return;
+    if (_lastDoubleTapPosition!.dx < viewportWidth / 2) {
+      unawaited(_seekRelative(const Duration(seconds: -10)));
+      _showHud('-10s');
+    } else {
+      unawaited(_seekRelative(_seekStep));
+      _showHud('+10s');
+    }
+  }
+
+  void _handleVerticalDragStart(
+    DragStartDetails details,
+    double viewportWidth,
+  ) {
+    if (_isLocked) return;
+    _verticalDragMode = details.localPosition.dx < viewportWidth / 2
+        ? _VerticalDragMode.brightness
+        : _VerticalDragMode.volume;
+  }
+
+  void _handleVerticalDragUpdate(
+    DragUpdateDetails details,
+    double viewportHeight,
+  ) {
+    if (_isLocked || _verticalDragMode == null || viewportHeight <= 0) return;
+    final deltaRatio = -details.delta.dy / (viewportHeight * 0.6);
+    if (_verticalDragMode == _VerticalDragMode.volume) {
+      final nextVolume = (_volume + deltaRatio * 100).clamp(0.0, 100.0);
+      setState(() {
+        _volume = nextVolume;
+        _isMuted = nextVolume == 0;
+      });
+      unawaited(_player?.setVolume(nextVolume));
+      _showHud('Volume: ${nextVolume.round()}%');
+    } else {
+      final nextBrightness = (_brightness + deltaRatio * 0.8).clamp(0.2, 1.0);
+      setState(() => _brightness = nextBrightness);
+      _showHud('Brightness: ${(nextBrightness * 100).round()}%');
+    }
+  }
+
+  void _handleVerticalDragEnd(DragEndDetails _) {
+    _verticalDragMode = null;
+  }
+
+  void _toggleMute() {
+    if (_isLocked) return;
+    if (_isMuted || _volume == 0) {
+      final restored = _volumeBeforeMute > 0 ? _volumeBeforeMute : 100.0;
+      setState(() {
+        _isMuted = false;
+        _volume = restored;
+      });
+      unawaited(_player?.setVolume(restored));
+      _showHud('Volume: ${restored.round()}%');
+    } else {
+      _volumeBeforeMute = _volume;
+      setState(() {
+        _isMuted = true;
+        _volume = 0;
+      });
+      unawaited(_player?.setVolume(0));
+      _showHud('Muted');
+    }
+  }
+
+  void _toggleFullscreen() {
+    if (_isLocked) return;
+    final next = !_isFullscreen;
+    setState(() => _isFullscreen = next);
+    _applySystemUiMode(
+      next ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+    );
+    _showHud(next ? 'Fullscreen' : 'Exit Fullscreen');
+  }
+
   Future<void> _handleBack() async {
     await _saveHistory(invalidateProvider: true);
     if (!mounted) return;
@@ -662,8 +965,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   void dispose() {
     _historyTimer?.cancel();
     _osdTimer?.cancel();
+    _autoNextTimer?.cancel();
+    _hudTimer?.cancel();
     for (final sub in _subscriptions) {
       sub.cancel();
+    }
+    if (_isMobilePlatform) {
+      _applyPreferredOrientations(DeviceOrientation.values);
+    }
+    if (_isFullscreen) {
+      _applySystemUiMode(SystemUiMode.edgeToEdge);
     }
     unawaited(_saveHistory());
     _player?.dispose();
@@ -694,12 +1005,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             const _SeekRelativeIntent(_seekStep),
         const SingleActivator(LogicalKeyboardKey.arrowUp):
             const _SwitchTrackIntent(-1),
-        const SingleActivator(LogicalKeyboardKey.arrowDown):
-            _osdVisible
-                ? const _FocusOsdControlsIntent()
-                : const _SwitchTrackIntent(1),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): _osdVisible
+            ? const _FocusOsdControlsIntent()
+            : const _SwitchTrackIntent(1),
         const SingleActivator(LogicalKeyboardKey.mediaPlayPause):
             const _PlayPauseIntent(),
+        const SingleActivator(LogicalKeyboardKey.keyM):
+            const _ToggleMuteIntent(),
+        const SingleActivator(LogicalKeyboardKey.keyF):
+            const _ToggleFullscreenIntent(),
         const SingleActivator(LogicalKeyboardKey.escape):
             const _BackOrHideOsdIntent(),
         const SingleActivator(LogicalKeyboardKey.goBack):
@@ -709,39 +1023,62 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         actions: <Type, Action<Intent>>{
           _ToggleOsdIntent: CallbackAction<_ToggleOsdIntent>(
             onInvoke: (_) {
-              _toggleOsd();
+              if (!_isLocked) {
+                _toggleOsd();
+              }
               return null;
             },
           ),
           _SeekRelativeIntent: CallbackAction<_SeekRelativeIntent>(
             onInvoke: (intent) {
-              unawaited(_seekRelative(intent.offset));
+              if (!_isLocked) {
+                unawaited(_seekRelative(intent.offset));
+              }
               return null;
             },
           ),
           _SwitchTrackIntent: CallbackAction<_SwitchTrackIntent>(
             onInvoke: (intent) {
-              _handleTrackStep(intent.delta);
+              if (!_isLocked) {
+                _handleTrackStep(intent.delta);
+              }
               return null;
             },
           ),
           _PlayPauseIntent: CallbackAction<_PlayPauseIntent>(
             onInvoke: (_) {
-              unawaited(_togglePlayPause());
+              if (!_isLocked) {
+                unawaited(_togglePlayPause());
+              }
               return null;
             },
           ),
           _FocusOsdControlsIntent: CallbackAction<_FocusOsdControlsIntent>(
             onInvoke: (_) {
-              if (_osdVisible) {
+              if (!_isLocked && _osdVisible) {
                 _playPauseFocusNode.requestFocus();
                 _scheduleOsdHide();
               }
               return null;
             },
           ),
+          _ToggleMuteIntent: CallbackAction<_ToggleMuteIntent>(
+            onInvoke: (_) {
+              _toggleMute();
+              return null;
+            },
+          ),
+          _ToggleFullscreenIntent: CallbackAction<_ToggleFullscreenIntent>(
+            onInvoke: (_) {
+              _toggleFullscreen();
+              return null;
+            },
+          ),
           _BackOrHideOsdIntent: CallbackAction<_BackOrHideOsdIntent>(
             onInvoke: (_) {
+              if (_isLocked) {
+                return null;
+              }
               if (_osdVisible) {
                 setState(() => _osdVisible = false);
                 _playerFocusNode.requestFocus();
@@ -757,40 +1094,53 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           autofocus: true,
           child: Scaffold(
             backgroundColor: Colors.black,
-            body: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _toggleOsd,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _buildVideoSurface(),
-                  if (_isBuffering || _isSwitchingEpisode)
-                    const Center(
-                      child: CircularProgressIndicator(),
+            body: LayoutBuilder(
+              builder: (context, constraints) {
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _isLocked ? null : _toggleOsd,
+                      onDoubleTapDown: _isLocked
+                          ? null
+                          : (details) =>
+                                _lastDoubleTapPosition = details.localPosition,
+                      onDoubleTap: _isLocked
+                          ? null
+                          : () => _handleDoubleTap(constraints.maxWidth),
+                      onVerticalDragStart: _isLocked
+                          ? null
+                          : (details) => _handleVerticalDragStart(
+                              details,
+                              constraints.maxWidth,
+                            ),
+                      onVerticalDragUpdate: _isLocked
+                          ? null
+                          : (details) => _handleVerticalDragUpdate(
+                              details,
+                              constraints.maxHeight,
+                            ),
+                      onVerticalDragEnd: _isLocked
+                          ? null
+                          : _handleVerticalDragEnd,
+                      child: _buildVideoSurface(),
                     ),
-                  if (_playbackError != null)
-                    Center(
-                      child: Container(
-                        margin: const EdgeInsets.all(24),
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.black87,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          'Playback error: $_playbackError',
-                          style: const TextStyle(color: Colors.white),
-                          textAlign: TextAlign.center,
-                        ),
+                    if (_isBuffering || _isSwitchingEpisode)
+                      const Center(child: CircularProgressIndicator()),
+                    if (_osdVisible && !_isLocked)
+                      _buildOsdOverlay(
+                        context,
+                        canSwitchPrevNext: canSwitchPrevNext,
                       ),
-                    ),
-                  if (_osdVisible)
-                    _buildOsdOverlay(
-                      context,
-                      canSwitchPrevNext: canSwitchPrevNext,
-                    ),
-                ],
-              ),
+                    if (_autoNextCountdown != null && !_isLocked)
+                      _buildAutoNextBanner(context),
+                    if (_playbackError != null) _buildErrorOverlay(context),
+                    if (_hudMessage != null) _buildTransientHud(),
+                    if (_isLocked) _buildUnlockButton(),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -799,46 +1149,224 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   }
 
   Widget _buildVideoSurface() {
+    Widget surface;
     if (_videoController != null) {
-      return Center(
-        child: mkv.Video(
-          controller: _videoController!,
-          controls: mkv.NoVideoControls,
+      final video = mkv.Video(
+        controller: _videoController!,
+        controls: mkv.NoVideoControls,
+        fit: _aspectPreset == _VideoAspectPreset.ratio16x9
+            ? BoxFit.fill
+            : _aspectPreset.fit,
+      );
+      surface = _aspectPreset == _VideoAspectPreset.ratio16x9
+          ? Center(
+              child: AspectRatio(aspectRatio: 16 / 9, child: video),
+            )
+          : Center(child: video);
+    } else {
+      final placeholder = Container(
+        color: Colors.black,
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.ondemand_video, size: 56, color: Colors.white54),
+            const SizedBox(height: 12),
+            Text(
+              _displayTitle,
+              style: const TextStyle(color: Colors.white70, fontSize: 16),
+              textAlign: TextAlign.center,
+            ),
+            if (_playerError != null) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  'Video backend unavailable: $_playerError',
+                  style: const TextStyle(color: Colors.white38, fontSize: 12),
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ],
         ),
       );
+      surface = _aspectPreset == _VideoAspectPreset.ratio16x9
+          ? Center(
+              child: AspectRatio(aspectRatio: 16 / 9, child: placeholder),
+            )
+          : placeholder;
     }
 
-    return Container(
-      color: Colors.black,
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.ondemand_video,
-            size: 56,
-            color: Colors.white54,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _displayTitle,
-            style: const TextStyle(color: Colors.white70, fontSize: 16),
-            textAlign: TextAlign.center,
-          ),
-          if (_playerError != null) ...[
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                'Video backend unavailable: $_playerError',
-                style: const TextStyle(color: Colors.white38, fontSize: 12),
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        surface,
+        if (_brightness < 1.0)
+          IgnorePointer(
+            child: Container(
+              key: const Key('player-brightness-overlay'),
+              color: Colors.black.withValues(
+                alpha: (1.0 - _brightness).clamp(0.0, 0.8),
               ),
             ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTransientHud() {
+    return IgnorePointer(
+      child: Center(
+        child: Container(
+          key: const Key('player-transient-hud'),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xCC000000),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: Colors.white24),
+          ),
+          child: Text(
+            _hudMessage ?? '',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAutoNextBanner(BuildContext context) {
+    final currentIdx = _currentEpisodeIndex;
+    final hasNext =
+        currentIdx != null &&
+        currentIdx + 1 >= 0 &&
+        currentIdx + 1 < widget.episodes.length;
+    if (!hasNext) return const SizedBox.shrink();
+
+    final nextEpisode = widget.episodes[currentIdx + 1];
+    final seconds = _autoNextCountdown ?? _autoNextSeconds;
+
+    return Positioned(
+      right: 20,
+      bottom: _osdVisible ? 140 : 24,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: Material(
+          key: const Key('player-auto-next-banner'),
+          color: const Color(0xEE181A20),
+          borderRadius: BorderRadius.circular(14),
+          elevation: 8,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Up next: ${nextEpisode.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Playing next episode in ${seconds}s',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FilledButton(
+                      onPressed: () {
+                        _cancelAutoNext();
+                        unawaited(_switchToEpisode(currentIdx + 1));
+                      },
+                      child: const Text('Play Now'),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: _cancelAutoNext,
+                      child: const Text('Cancel'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorOverlay(BuildContext context) {
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.black87,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Playback error: $_playbackError',
+              style: const TextStyle(color: Colors.white),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton.icon(
+                  onPressed: () =>
+                      unawaited(_openCurrentMedia(resumeAt: _position)),
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Retry'),
+                ),
+                if (_streams.length > 1)
+                  OutlinedButton.icon(
+                    onPressed: _showQualitySelector,
+                    icon: const Icon(Icons.high_quality, size: 18),
+                    label: const Text('Switch Quality / Server'),
+                  ),
+              ],
+            ),
           ],
-        ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUnlockButton() {
+    return Positioned(
+      left: 16,
+      top: 0,
+      bottom: 0,
+      child: Center(
+        child: SafeArea(
+          child: IconButton.filledTonal(
+            key: const Key('player-unlock-button'),
+            tooltip: 'Unlock screen',
+            onPressed: _unlockScreen,
+            icon: const Icon(Icons.lock_open),
+          ),
+        ),
       ),
     );
   }
@@ -851,194 +1379,243 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     final maxSeconds = _duration.inSeconds > 0 ? _duration.inSeconds : 1;
     final sliderValue = _position.inSeconds.clamp(0, maxSeconds).toDouble();
 
-    return Container(
+    return Stack(
       key: const Key('player-osd-overlay'),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color(0xCC000000),
-            Color(0x22000000),
-            Color(0x22000000),
-            Color(0xDD000000),
-          ],
+      fit: StackFit.expand,
+      children: [
+        const IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xCC000000),
+                  Color(0x22000000),
+                  Color(0x22000000),
+                  Color(0xDD000000),
+                ],
+              ),
+            ),
+          ),
         ),
-      ),
-      child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Back',
-                    color: Colors.white,
-                    onPressed: _handleBack,
-                    icon: const Icon(Icons.arrow_back),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _displayTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                        ),
-                        if (_displaySubtitle != null &&
-                            _displaySubtitle!.trim().isNotEmpty)
+        SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Back',
+                      color: Colors.white,
+                      onPressed: _handleBack,
+                      icon: const Icon(Icons.arrow_back),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            _displaySubtitle!,
+                            _displayTitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: Colors.white70,
-                                    ),
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                ),
                           ),
-                      ],
+                          if (_displaySubtitle != null &&
+                              _displaySubtitle!.trim().isNotEmpty)
+                            Text(
+                              _displaySubtitle!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: Colors.white70),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (_isIptv)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primary,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: const Text(
-                        'LIVE',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
+                    if (_isIptv)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.primary,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: const Text(
+                          'LIVE',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
+                    IconButton(
+                      key: const Key('player-lock-button'),
+                      tooltip: 'Lock screen',
+                      color: Colors.white,
+                      onPressed: _lockScreen,
+                      icon: const Icon(Icons.lock_outline),
                     ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (!_isIptv)
-                    Row(
-                      children: [
-                        Text(
-                          _formatDuration(_position),
-                          style: const TextStyle(color: Colors.white70),
-                        ),
-                        Expanded(
-                          child: Slider(
-                            value: sliderValue,
-                            max: maxSeconds.toDouble(),
-                            onChanged: _duration.inSeconds > 0
-                                ? (value) {
-                                    final target =
-                                        Duration(seconds: value.round());
-                                    setState(() => _position = target);
-                                    _player?.seek(target);
-                                    _scheduleOsdHide();
-                                  }
-                                : null,
+              const Spacer(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!_isIptv)
+                      Row(
+                        children: [
+                          Text(
+                            _formatDuration(_position),
+                            style: const TextStyle(color: Colors.white70),
                           ),
-                        ),
-                        Text(
-                          _formatDuration(_duration),
-                          style: const TextStyle(color: Colors.white70),
-                        ),
-                      ],
-                    ),
-                  FocusTraversalGroup(
-                    policy: OrderedTraversalPolicy(),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.center,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (canSwitchPrevNext)
-                          IconButton(
-                            tooltip: _isIptv
-                                ? 'Previous channel'
-                                : 'Previous episode',
-                            color: Colors.white,
-                            onPressed: () => _handleTrackStep(-1),
-                            icon: const Icon(Icons.skip_previous),
-                          ),
-                        if (!_isIptv)
-                          IconButton(
-                            tooltip: 'Rewind 10 seconds',
-                            color: Colors.white,
-                            onPressed: () => unawaited(
-                              _seekRelative(const Duration(seconds: -10)),
+                          Expanded(
+                            child: Slider(
+                              value: sliderValue,
+                              max: maxSeconds.toDouble(),
+                              onChanged: _duration.inSeconds > 0
+                                  ? (value) {
+                                      final target = Duration(
+                                        seconds: value.round(),
+                                      );
+                                      setState(() => _position = target);
+                                      _player?.seek(target);
+                                      _scheduleOsdHide();
+                                    }
+                                  : null,
                             ),
-                            icon: const Icon(Icons.replay_10),
                           ),
-                        FilledButton.icon(
-                          focusNode: _playPauseFocusNode,
-                          onPressed: () => unawaited(_togglePlayPause()),
-                          icon: Icon(
-                            _isPlaying ? Icons.pause : Icons.play_arrow,
+                          Text(
+                            _formatDuration(_duration),
+                            style: const TextStyle(color: Colors.white70),
                           ),
-                          label: Text(_isPlaying ? 'Pause' : 'Play'),
-                        ),
-                        if (!_isIptv)
-                          IconButton(
-                            tooltip: 'Forward 10 seconds',
-                            color: Colors.white,
-                            onPressed: () => unawaited(_seekRelative(_seekStep)),
-                            icon: const Icon(Icons.forward_10),
+                        ],
+                      ),
+                    FocusTraversalGroup(
+                      policy: OrderedTraversalPolicy(),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (canSwitchPrevNext)
+                            IconButton(
+                              tooltip: _isIptv
+                                  ? 'Previous channel'
+                                  : 'Previous episode',
+                              color: Colors.white,
+                              onPressed: () => _handleTrackStep(-1),
+                              icon: const Icon(Icons.skip_previous),
+                            ),
+                          if (!_isIptv)
+                            IconButton(
+                              tooltip: 'Rewind 10 seconds',
+                              color: Colors.white,
+                              onPressed: () => unawaited(
+                                _seekRelative(const Duration(seconds: -10)),
+                              ),
+                              icon: const Icon(Icons.replay_10),
+                            ),
+                          FilledButton.icon(
+                            focusNode: _playPauseFocusNode,
+                            onPressed: () => unawaited(_togglePlayPause()),
+                            icon: Icon(
+                              _isPlaying ? Icons.pause : Icons.play_arrow,
+                            ),
+                            label: Text(_isPlaying ? 'Pause' : 'Play'),
                           ),
-                        if (canSwitchPrevNext)
-                          IconButton(
-                            tooltip: _isIptv ? 'Next channel' : 'Next episode',
-                            color: Colors.white,
-                            onPressed: () => _handleTrackStep(1),
-                            icon: const Icon(Icons.skip_next),
-                          ),
-                        if (!_isIptv && _streams.isNotEmpty)
+                          if (!_isIptv)
+                            IconButton(
+                              tooltip: 'Forward 10 seconds',
+                              color: Colors.white,
+                              onPressed: () =>
+                                  unawaited(_seekRelative(_seekStep)),
+                              icon: const Icon(Icons.forward_10),
+                            ),
+                          if (canSwitchPrevNext)
+                            IconButton(
+                              tooltip: _isIptv
+                                  ? 'Next channel'
+                                  : 'Next episode',
+                              color: Colors.white,
+                              onPressed: () => _handleTrackStep(1),
+                              icon: const Icon(Icons.skip_next),
+                            ),
+                          if (!_isIptv)
+                            Tooltip(
+                              message: 'Skip Intro (+85s)',
+                              child: OutlinedButton.icon(
+                                key: const Key('player-skip-intro-button'),
+                                onPressed: () =>
+                                    unawaited(_seekRelative(_skipIntroStep)),
+                                icon: const Icon(Icons.fast_forward, size: 18),
+                                label: const Text('Skip Intro'),
+                              ),
+                            ),
+                          if (!_isIptv)
+                            OutlinedButton.icon(
+                              key: const Key('player-speed-button'),
+                              onPressed: _showSpeedSelector,
+                              icon: const Icon(Icons.speed, size: 18),
+                              label: Text('${_playbackSpeed}x'),
+                            ),
                           OutlinedButton.icon(
-                            onPressed: _showQualitySelector,
-                            icon: const Icon(Icons.high_quality, size: 18),
-                            label: Text(
-                              _activeStream?.quality ?? 'Quality',
-                            ),
+                            key: const Key('player-aspect-button'),
+                            onPressed: _cycleAspectPreset,
+                            icon: const Icon(Icons.aspect_ratio, size: 18),
+                            label: Text(_aspectPreset.label),
                           ),
-                        if (!_isIptv && subtitles.isNotEmpty)
-                          OutlinedButton.icon(
-                            onPressed: _showSubtitleSelector,
-                            icon: const Icon(Icons.subtitles, size: 18),
-                            label: Text(
-                              _selectedSubtitleIndex >= 0 &&
-                                      _selectedSubtitleIndex < subtitles.length
-                                  ? subtitles[_selectedSubtitleIndex].label
-                                  : 'Subtitles',
+                          if (!_isIptv && widget.episodes.isNotEmpty)
+                            OutlinedButton.icon(
+                              key: const Key('player-episodes-button'),
+                              onPressed: _showEpisodesSheet,
+                              icon: const Icon(Icons.playlist_play, size: 18),
+                              label: const Text('Episodes'),
                             ),
-                          ),
-                      ],
+                          if (!_isIptv && _streams.isNotEmpty)
+                            OutlinedButton.icon(
+                              onPressed: _showQualitySelector,
+                              icon: const Icon(Icons.high_quality, size: 18),
+                              label: Text(_activeStream?.quality ?? 'Quality'),
+                            ),
+                          if (!_isIptv && subtitles.isNotEmpty)
+                            OutlinedButton.icon(
+                              onPressed: _showSubtitleSelector,
+                              icon: const Icon(Icons.subtitles, size: 18),
+                              label: Text(
+                                _selectedSubtitleIndex >= 0 &&
+                                        _selectedSubtitleIndex <
+                                            subtitles.length
+                                    ? subtitles[_selectedSubtitleIndex].label
+                                    : 'Subtitles',
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

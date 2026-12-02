@@ -1,0 +1,542 @@
+import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
+import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/features/player/video_player_screen.dart';
+import 'package:claw_media/shared/models/media_models.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart' as mk;
+
+class _FakePluginRepository implements PluginRepository {
+  Future<StreamResult> Function(String pluginId, String episodeId)? onGetStream;
+
+  @override
+  Future<StreamResult> getStream(String pluginId, String episodeId) {
+    if (onGetStream != null) {
+      return onGetStream!(pluginId, episodeId);
+    }
+    throw UnimplementedError('getStream not stubbed');
+  }
+
+  @override
+  Future<MediaDetail> getDetail(String pluginId, String id) {
+    throw UnimplementedError('getDetail not stubbed');
+  }
+
+  @override
+  Future<List<IptvChannel>> getChannels(String pluginId) {
+    throw UnimplementedError('getChannels not stubbed');
+  }
+
+  @override
+  Future<ChapterContent> getChapter(String pluginId, String chapterId) {
+    throw UnimplementedError('getChapter not stubbed');
+  }
+
+  @override
+  Future<PagedMediaResult> getHome(
+    String pluginId, {
+    int page = 1,
+    String? categoryId,
+  }) {
+    throw UnimplementedError('getHome not stubbed');
+  }
+
+  @override
+  Future<List<MediaCategory>> getCategories(String pluginId) async => const [];
+
+  @override
+  Future<PagedMediaResult> search(
+    String pluginId,
+    String query, {
+    int page = 1,
+  }) {
+    throw UnimplementedError('search not stubbed');
+  }
+}
+
+class _FakePlatformPlayer extends mk.PlatformPlayer {
+  _FakePlatformPlayer() : super(configuration: const mk.PlayerConfiguration());
+
+  final List<mk.Media> openedMedia = [];
+  final List<Duration> seeks = [];
+  final List<double> rates = [];
+  final List<double> volumes = [];
+  bool playing = false;
+
+  @override
+  Future<void> open(mk.Playable playable, {bool play = true}) async {
+    if (playable is mk.Media) {
+      openedMedia.add(playable);
+    }
+    playing = play;
+    state = state.copyWith(
+      playing: play,
+      duration: const Duration(minutes: 10),
+    );
+    playingController.add(play);
+    durationController.add(const Duration(minutes: 10));
+    completedController.add(false);
+  }
+
+  @override
+  Future<void> playOrPause() async {
+    playing = !playing;
+    state = state.copyWith(playing: playing);
+    playingController.add(playing);
+  }
+
+  @override
+  Future<void> seek(Duration duration) async {
+    seeks.add(duration);
+    state = state.copyWith(position: duration);
+    positionController.add(duration);
+  }
+
+  @override
+  Future<void> setSubtitleTrack(mk.SubtitleTrack track) async {}
+
+  @override
+  Future<void> setRate(double rate) async {
+    rates.add(rate);
+    state = state.copyWith(rate: rate);
+    rateController.add(rate);
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    volumes.add(volume);
+    state = state.copyWith(volume: volume);
+    volumeController.add(volume);
+  }
+
+  void emitCompleted(bool completed) {
+    state = state.copyWith(completed: completed);
+    completedController.add(completed);
+  }
+
+  void emitError(String message) {
+    errorController.add(message);
+  }
+}
+
+void main() {
+  late AppDatabase db;
+  late _FakePluginRepository fakeRepo;
+
+  setUp(() {
+    db = AppDatabase(NativeDatabase.memory());
+    fakeRepo = _FakePluginRepository();
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  Widget buildPlayer(
+    _FakePlatformPlayer fakePlatform, {
+    List<Episode> episodes = const [],
+    int? initialEpisodeIndex,
+    String? episodeId,
+    String? episodeName,
+    int initialPositionSeconds = 0,
+    List<StreamSource> streams = const [
+      StreamSource(url: 'https://cdn.example.com/1080p.m3u8', quality: '1080p'),
+      StreamSource(url: 'https://cdn.example.com/720p.m3u8', quality: '720p'),
+    ],
+  }) {
+    return ProviderScope(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        pluginRepositoryProvider.overrideWithValue(fakeRepo),
+      ],
+      child: MaterialApp(
+        home: VideoPlayerScreen(
+          title: 'Enhanced Movie',
+          pluginId: 'movie-plugin',
+          itemId: 'item-1',
+          episodeId: episodeId,
+          episodeName: episodeName,
+          episodes: episodes,
+          initialEpisodeIndex: initialEpisodeIndex,
+          initialPositionSeconds: initialPositionSeconds,
+          streams: streams,
+          playerFactory: () => mk.Player(platformPlayer: fakePlatform),
+          videoControllerFactory: (_) => null,
+        ),
+      ),
+    );
+  }
+
+  testWidgets('speed selector updates label and calls player.setRate(1.5)', (
+    tester,
+  ) async {
+    final fakePlatform = _FakePlatformPlayer();
+    await tester.pumpWidget(buildPlayer(fakePlatform));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byKey(const Key('player-speed-button')), findsOneWidget);
+    expect(find.text('1.0x'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('player-speed-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Playback Speed'), findsOneWidget);
+    await tester.tap(find.text('1.5x'));
+    await tester.pumpAndSettle();
+
+    expect(fakePlatform.rates, [1.5]);
+    expect(find.text('1.5x'), findsOneWidget);
+  });
+
+  testWidgets('aspect ratio button cycles presets', (tester) async {
+    final fakePlatform = _FakePlatformPlayer();
+    await tester.pumpWidget(buildPlayer(fakePlatform));
+    await tester.pump();
+    await tester.pump();
+
+    final aspectButton = find.byKey(const Key('player-aspect-button'));
+    expect(aspectButton, findsOneWidget);
+    expect(
+      find.descendant(of: aspectButton, matching: find.text('Contain')),
+      findsOneWidget,
+    );
+
+    await tester.tap(aspectButton);
+    await tester.pump();
+    expect(
+      find.descendant(of: aspectButton, matching: find.text('Cover')),
+      findsOneWidget,
+    );
+
+    await tester.tap(aspectButton);
+    await tester.pump();
+    expect(
+      find.descendant(of: aspectButton, matching: find.text('Fill')),
+      findsOneWidget,
+    );
+
+    await tester.tap(aspectButton);
+    await tester.pump();
+    expect(
+      find.descendant(of: aspectButton, matching: find.text('16:9')),
+      findsOneWidget,
+    );
+    expect(find.byType(AspectRatio), findsOneWidget);
+
+    await tester.tap(aspectButton);
+    await tester.pump();
+    expect(
+      find.descendant(of: aspectButton, matching: find.text('Contain')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('skip intro (+85s) seeks +85s', (tester) async {
+    final fakePlatform = _FakePlatformPlayer();
+    await tester.pumpWidget(
+      buildPlayer(fakePlatform, initialPositionSeconds: 15),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final skipButton = find.byKey(const Key('player-skip-intro-button'));
+    expect(skipButton, findsOneWidget);
+    expect(find.byTooltip('Skip Intro (+85s)'), findsOneWidget);
+
+    await tester.tap(skipButton);
+    await tester.pump();
+
+    expect(fakePlatform.seeks.last, const Duration(seconds: 100));
+  });
+
+  testWidgets(
+    'episodes button opens episode list and jumping to episode 2 calls PluginRepository.getStream',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      String? requestedPluginId;
+      String? requestedEpisodeId;
+
+      fakeRepo.onGetStream = (pluginId, episodeId) async {
+        requestedPluginId = pluginId;
+        requestedEpisodeId = episodeId;
+        return const StreamResult(
+          streams: [
+            StreamSource(
+              url: 'https://cdn.example.com/ep2.m3u8',
+              quality: '1080p',
+            ),
+          ],
+        );
+      };
+
+      await tester.pumpWidget(
+        buildPlayer(
+          fakePlatform,
+          episodeId: 'ep-1',
+          episodeName: 'Episode 1',
+          initialEpisodeIndex: 0,
+          episodes: const [
+            Episode(id: 'ep-1', name: 'Episode 1'),
+            Episode(id: 'ep-2', name: 'Episode 2'),
+            Episode(id: 'ep-3', name: 'Episode 3'),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('player-episodes-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Episodes (3)'), findsOneWidget);
+      expect(find.text('Playing'), findsOneWidget);
+      expect(find.text('Episode 2'), findsOneWidget);
+
+      await tester.tap(find.text('Episode 2'));
+      await tester.pumpAndSettle();
+
+      expect(requestedPluginId, 'movie-plugin');
+      expect(requestedEpisodeId, 'ep-2');
+      expect(
+        fakePlatform.openedMedia.last.uri,
+        'https://cdn.example.com/ep2.m3u8',
+      );
+      expect(find.textContaining('Episode 2'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'auto-next countdown banner appears on completed stream and Cancel dismisses it',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      await tester.pumpWidget(
+        buildPlayer(
+          fakePlatform,
+          episodeId: 'ep-1',
+          episodeName: 'Episode 1',
+          initialEpisodeIndex: 0,
+          episodes: const [
+            Episode(id: 'ep-1', name: 'Episode 1'),
+            Episode(id: 'ep-2', name: 'Episode 2'),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byKey(const Key('player-auto-next-banner')), findsNothing);
+
+      fakePlatform.emitCompleted(true);
+      await tester.pump();
+
+      expect(find.byKey(const Key('player-auto-next-banner')), findsOneWidget);
+      expect(find.textContaining('5s'), findsOneWidget);
+      expect(find.text('Play Now'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining('4s'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+
+      expect(find.byKey(const Key('player-auto-next-banner')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'auto-next countdown advances automatically when countdown reaches 0',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      fakeRepo.onGetStream = (pluginId, episodeId) async {
+        return StreamResult(
+          streams: [
+            StreamSource(
+              url: 'https://cdn.example.com/$episodeId.m3u8',
+              quality: '1080p',
+            ),
+          ],
+        );
+      };
+
+      await tester.pumpWidget(
+        buildPlayer(
+          fakePlatform,
+          episodeId: 'ep-1',
+          episodeName: 'Episode 1',
+          initialEpisodeIndex: 0,
+          episodes: const [
+            Episode(id: 'ep-1', name: 'Episode 1'),
+            Episode(id: 'ep-2', name: 'Episode 2'),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      fakePlatform.emitCompleted(true);
+      await tester.pump();
+      expect(find.byKey(const Key('player-auto-next-banner')), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('player-auto-next-banner')), findsNothing);
+      expect(
+        fakePlatform.openedMedia.last.uri,
+        'https://cdn.example.com/ep-2.m3u8',
+      );
+    },
+  );
+
+  testWidgets('screen lock hides OSD and player-unlock-button restores it', (
+    tester,
+  ) async {
+    final fakePlatform = _FakePlatformPlayer();
+    await tester.pumpWidget(buildPlayer(fakePlatform));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byKey(const Key('player-osd-overlay')), findsOneWidget);
+    expect(find.byKey(const Key('player-lock-button')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('player-lock-button')));
+    await tester.pump();
+
+    expect(find.byKey(const Key('player-osd-overlay')), findsNothing);
+    expect(find.byKey(const Key('player-unlock-button')), findsOneWidget);
+
+    // Tapping the locked player area does not reveal OSD.
+    await tester.tapAt(const Offset(400, 300));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byKey(const Key('player-osd-overlay')), findsNothing);
+
+    // Tapping unlock restores the OSD.
+    await tester.tap(find.byKey(const Key('player-unlock-button')));
+    await tester.pump();
+
+    expect(find.byKey(const Key('player-unlock-button')), findsNothing);
+    expect(find.byKey(const Key('player-osd-overlay')), findsOneWidget);
+  });
+
+  testWidgets(
+    'playback error overlay shows Retry and Switch Quality / Server',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      await tester.pumpWidget(buildPlayer(fakePlatform));
+      await tester.pump();
+      await tester.pump();
+
+      fakePlatform.emitError('Network dropped');
+      await tester.pump();
+
+      expect(find.textContaining('Network dropped'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Switch Quality / Server'), findsOneWidget);
+
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      expect(fakePlatform.openedMedia, hasLength(2));
+
+      fakePlatform.emitError('Stream failed again');
+      await tester.pump();
+
+      await tester.tap(find.text('Switch Quality / Server'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Select Quality / Server'), findsOneWidget);
+      await tester.tap(find.widgetWithText(SimpleDialogOption, '720p'));
+      await tester.pumpAndSettle();
+
+      expect(
+        fakePlatform.openedMedia.last.uri,
+        'https://cdn.example.com/720p.m3u8',
+      );
+    },
+  );
+
+  testWidgets(
+    'double-tap seeks with HUD and vertical drag adjusts volume and brightness',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      await tester.pumpWidget(
+        buildPlayer(fakePlatform, initialPositionSeconds: 30),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      // Hide OSD first so double-tap hits the video surface cleanly.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(find.byKey(const Key('player-osd-overlay')), findsNothing);
+
+      // Double-tap right half -> +10s.
+      await tester.tapAt(const Offset(600, 300));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(const Offset(600, 300));
+      await tester.pump();
+      expect(fakePlatform.seeks.last, const Duration(seconds: 40));
+      expect(find.text('+10s'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 350));
+
+      // Double-tap left half -> -10s.
+      await tester.tapAt(const Offset(200, 300));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(const Offset(200, 300));
+      await tester.pump();
+      expect(fakePlatform.seeks.last, const Duration(seconds: 30));
+      expect(find.text('-10s'), findsOneWidget);
+
+      // Vertical drag down on right half -> reduces volume.
+      await tester.dragFrom(const Offset(600, 200), const Offset(0, 120));
+      await tester.pump();
+      expect(fakePlatform.volumes, isNotEmpty);
+      expect(fakePlatform.volumes.last, lessThan(100.0));
+      expect(find.textContaining('Volume:'), findsOneWidget);
+
+      // Vertical drag down on left half -> dims brightness overlay.
+      await tester.dragFrom(const Offset(200, 200), const Offset(0, 120));
+      await tester.pump();
+      expect(find.textContaining('Brightness:'), findsOneWidget);
+      expect(
+        find.byKey(const Key('player-brightness-overlay')),
+        findsOneWidget,
+      );
+
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+
+  testWidgets('desktop shortcuts M toggles mute and F toggles fullscreen', (
+    tester,
+  ) async {
+    final fakePlatform = _FakePlatformPlayer();
+    await tester.pumpWidget(buildPlayer(fakePlatform));
+    await tester.pump();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    await tester.pump();
+    expect(fakePlatform.volumes.last, 0.0);
+    expect(find.text('Muted'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    await tester.pump();
+    expect(fakePlatform.volumes.last, 100.0);
+    expect(find.text('Volume: 100%'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.pump();
+    expect(find.text('Fullscreen'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.pump();
+    expect(find.text('Exit Fullscreen'), findsOneWidget);
+  });
+}
