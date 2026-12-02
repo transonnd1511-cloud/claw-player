@@ -10,7 +10,7 @@
       "name": "KKPhim",
       "type": "movie",
       "version": "1.0.0",
-      "iconUrl": "https://phimimg.com/uploads/logo.png",
+      "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/kkphim.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/kkphim.js",
       "config": {
@@ -24,7 +24,7 @@
       "name": "MangaDex (VI/EN)",
       "type": "comic",
       "version": "1.0.0",
-      "iconUrl": "https://mangadex.org/favicon.ico",
+      "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/mangadex.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/mangadex.js",
       "config": {
