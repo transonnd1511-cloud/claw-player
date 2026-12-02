@@ -20,6 +20,9 @@ class RepositoriesScreen extends ConsumerStatefulWidget {
 }
 
 class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
+  static const String defaultSourceRepoUrl =
+      'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo.json';
+
   final TextEditingController _urlController = TextEditingController();
   bool _isAdding = false;
   final Set<String> _syncingUrls = <String>{};
@@ -48,12 +51,13 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   }
 
   Future<void> _addRepository() async {
-    final url = _urlController.text.trim();
-    if (url.isEmpty) {
+    final rawInput = _urlController.text.trim();
+    if (rawInput.isEmpty) {
       setState(() => _errorMessage = 'Please enter a source_repo.json URL.');
       return;
     }
 
+    final url = rawInput == '0000' ? defaultSourceRepoUrl : rawInput;
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
       setState(() => _errorMessage = 'Please enter a valid HTTP/HTTPS URL.');
@@ -389,7 +393,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                         decoration: const InputDecoration(
                           labelText: 'source_repo.json URL',
                           hintText:
-                              'https://raw.githubusercontent.com/.../source_repo.json',
+                              'https://raw.githubusercontent.com/.../source_repo.json (hoặc 0000)',
                           border: OutlineInputBorder(),
                           prefixIcon: Icon(Icons.link),
                         ),

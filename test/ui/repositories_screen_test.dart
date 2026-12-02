@@ -406,4 +406,58 @@ void main() {
       expect(find.text('Home Route'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'entering 0000 resolves to default sources branch source_repo.json URL',
+    (tester) async {
+      const defaultUrl =
+          'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo.json';
+
+      adapter.handler = (options) async {
+        switch (options.uri.toString()) {
+          case defaultUrl:
+            return _jsonResponse({
+              'schemaVersion': 1,
+              'repoId': 'claw-player-official-sources',
+              'repoName': 'Claw Player Official Sources',
+              'plugins': [
+                {
+                  'id': 'kkphim-movie',
+                  'name': 'KKPhim',
+                  'type': 'movie',
+                  'version': '1.0.0',
+                  'format': 'js',
+                  'entryUrl': 'https://example.com/kkphim.js',
+                },
+              ],
+            });
+          case 'https://example.com/kkphim.js':
+            return _textResponse('module.exports = {};');
+          default:
+            throw StateError('Unexpected URL: ${options.uri}');
+        }
+      };
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            dioProvider.overrideWithValue(dio),
+          ],
+          child: const MaterialApp(home: RepositoriesScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Repositories'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, '0000');
+      await tester.tap(find.text('Add Repo URL'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Claw Player Official Sources'), findsOneWidget);
+      expect(find.text(defaultUrl), findsOneWidget);
+    },
+  );
 }
