@@ -35,6 +35,15 @@
         "dataSaver": false,
         "pageSize": 24
       }
+    },
+    {
+      "id": "all-in-one-iptv",
+      "name": "All-In-One IPTV",
+      "type": "iptv",
+      "version": "1.0.0",
+      "format": "m3u",
+      "entryUrl": "https://raw.githubusercontent.com/khanh71/All-In-One-IPTV/main/http-iptv.m3u",
+      "config": {}
     }
   ]
 }
