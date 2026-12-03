@@ -71,6 +71,7 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
   final List<Duration> seeks = [];
   final List<double> rates = [];
   final List<double> volumes = [];
+  final List<mk.SubtitleTrack> subtitleTracks = [];
   bool playing = false;
 
   @override
@@ -103,7 +104,16 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
   }
 
   @override
-  Future<void> setSubtitleTrack(mk.SubtitleTrack track) async {}
+  Future<void> setSubtitleTrack(mk.SubtitleTrack track) async {
+    subtitleTracks.add(track);
+    state = state.copyWith(track: state.track.copyWith(subtitle: track));
+    trackController.add(state.track);
+  }
+
+  void emitTracks(mk.Tracks tracks) {
+    state = state.copyWith(tracks: tracks);
+    tracksController.add(tracks);
+  }
 
   @override
   Future<void> setRate(double rate) async {
@@ -153,6 +163,7 @@ void main() {
       StreamSource(url: 'https://cdn.example.com/1080p.m3u8', quality: '1080p'),
       StreamSource(url: 'https://cdn.example.com/720p.m3u8', quality: '720p'),
     ],
+    Future<String?> Function()? pickSubtitleFile,
   }) {
     return ProviderScope(
       overrides: [
@@ -172,6 +183,7 @@ void main() {
           streams: streams,
           playerFactory: () => mk.Player(platformPlayer: fakePlatform),
           videoControllerFactory: (_) => null,
+          pickSubtitleFile: pickSubtitleFile,
         ),
       ),
     );
@@ -588,5 +600,97 @@ void main() {
 
     expect(pickedIndex, 0);
     expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets('CC toggle button and C shortcut toggle external subtitle track', (
+    tester,
+  ) async {
+    final fakePlatform = _FakePlatformPlayer();
+    await tester.pumpWidget(
+      buildPlayer(
+        fakePlatform,
+        streams: const [
+          StreamSource(
+            url: 'https://cdn.example.com/1080p.m3u8',
+            quality: '1080p',
+            subtitles: [
+              SubtitleTrack(
+                url: 'https://cdn.example.com/en.vtt',
+                label: 'English',
+                lang: 'en',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('player-cc-button')), findsOneWidget);
+    expect(find.byKey(const Key('player-cc-toggle-button')), findsOneWidget);
+    expect(fakePlatform.subtitleTracks.last.id, 'https://cdn.example.com/en.vtt');
+
+    await tester.tap(find.byKey(const Key('player-cc-toggle-button')));
+    await tester.pump();
+    expect(fakePlatform.subtitleTracks.last.id, 'no');
+    expect(find.text('CC: Off'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.pump();
+    expect(fakePlatform.subtitleTracks.last.id, 'https://cdn.example.com/en.vtt');
+    expect(find.text('CC: English (en)'), findsOneWidget);
+  });
+
+  testWidgets('CC selector lists embedded tracks and selects one', (
+    tester,
+  ) async {
+    final fakePlatform = _FakePlatformPlayer();
+    await tester.pumpWidget(buildPlayer(fakePlatform));
+    await tester.pump();
+
+    fakePlatform.emitTracks(
+      const mk.Tracks(
+        subtitle: [
+          mk.SubtitleTrack('auto', null, null),
+          mk.SubtitleTrack('no', null, null),
+          mk.SubtitleTrack('1', 'Vietnamese', 'vi'),
+        ],
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('player-cc-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Closed Captions (CC)'), findsOneWidget);
+    expect(find.text('Vietnamese (vi) (Embedded)'), findsOneWidget);
+
+    await tester.tap(find.text('Vietnamese (vi) (Embedded)'));
+    await tester.pumpAndSettle();
+
+    expect(fakePlatform.subtitleTracks.last.id, '1');
+  });
+
+  testWidgets('CC selector loads local subtitle file via picker', (
+    tester,
+  ) async {
+    final fakePlatform = _FakePlatformPlayer();
+    await tester.pumpWidget(
+      buildPlayer(
+        fakePlatform,
+        pickSubtitleFile: () async => '/tmp/sample_movie.srt',
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('player-cc-button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('cc-load-local-file')));
+    await tester.pumpAndSettle();
+
+    expect(fakePlatform.subtitleTracks.last.id, '/tmp/sample_movie.srt');
+    expect(fakePlatform.subtitleTracks.last.uri, isTrue);
+    expect(find.text('sample_movie.srt (Local)'), findsOneWidget);
   });
 }
