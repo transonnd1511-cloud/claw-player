@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.0",
+    "latestVersion": "1.0.1",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Initial release v1.0.0.",
+    "changelog": "OSD fade animation, mobile immersive fullscreen, per-source toggle in Danh sách nguồn, mobile repo layout fix, and MissAV stream unpacker fix.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.0/claw-media-v1.0.0.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.0/claw-media-v1.0.0.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.1/claw-media-v1.0.1.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.1/claw-media-v1.0.1.apk"
     }
   }
 }
