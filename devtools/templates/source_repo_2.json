@@ -1,0 +1,25 @@
+{
+  "$schema": "../schemas/source_repo.schema.json",
+  "schemaVersion": 1,
+  "repoId": "claw-missav-repo-2",
+  "repoName": "Claw MissAV Sources 2",
+  "author": "Claw Media",
+  "sourceUrl": "https://raw.githubusercontent.com/your-org/your-repo/main/source_repo_2.json",
+  "plugins": [
+    {
+      "id": "missav",
+      "name": "MissAV",
+      "type": "movie",
+      "version": "1.0.0",
+      "iconUrl": "https://raw.githubusercontent.com/Tuangayxx/VAXplugin/fa3850f7104d59d6427898c917630bbf55e468b2/plugins/missav.ico",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/your-org/your-repo/main/plugins/missav_plugin.js",
+      "config": {
+        "baseUrl": "https://missav.media",
+        "lang": "vi",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+        "referer": "https://missav.media/"
+      }
+    }
+  ]
+}
