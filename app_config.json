@@ -4,6 +4,9 @@
     "latestVersion": "1.0.0",
     "minSupportedVersion": "1.0.0",
     "changelog": "Initial release v1.0.0.",
-    "downloads": {}
+    "downloads": {
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.0/claw-media-v1.0.0.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.0/claw-media-v1.0.0.apk"
+    }
   }
 }
