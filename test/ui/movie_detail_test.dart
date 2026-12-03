@@ -202,18 +202,19 @@ void main() {
 
       // Toggle favorite and verify AppDatabase persistence.
       expect(await db.isFavorite('movie-plugin', 'movie-1'), isFalse);
-      await tester.tap(find.text('Favorite'));
+      expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+      await tester.tap(find.byKey(const Key('movie-favorite-button')));
       await tester.pumpAndSettle();
 
       expect(await db.isFavorite('movie-plugin', 'movie-1'), isTrue);
-      expect(find.text('Favorited'), findsOneWidget);
+      expect(find.byIcon(Icons.favorite), findsOneWidget);
 
       // Toggle favorite off again.
-      await tester.tap(find.text('Favorited'));
+      await tester.tap(find.byKey(const Key('movie-favorite-button')));
       await tester.pumpAndSettle();
 
       expect(await db.isFavorite('movie-plugin', 'movie-1'), isFalse);
-      expect(find.text('Favorite'), findsOneWidget);
+      expect(find.byIcon(Icons.favorite_border), findsOneWidget);
     });
 
     testWidgets('renders rating chip with optional ratingSource when positive', (
@@ -572,7 +573,7 @@ void main() {
       await tester.tap(find.widgetWithText(SimpleDialogOption, '1080p'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.subtitles));
+      await tester.tap(find.byKey(const Key('player-cc-button')));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(SimpleDialogOption, 'Off'));
       await tester.pumpAndSettle();

@@ -496,14 +496,14 @@ class _ReaderHeaderSection extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            FilledButton.tonalIcon(
+            IconButton.filledTonal(
               key: const Key('reader-favorite-button'),
+              tooltip: isFavorite ? 'Favorited' : 'Favorite',
               onPressed: isTogglingFavorite ? null : onToggleFavorite,
               icon: Icon(
                 isFavorite ? Icons.favorite : Icons.favorite_border,
                 color: isFavorite ? Theme.of(context).colorScheme.primary : null,
               ),
-              label: Text(isFavorite ? 'Favorited' : 'Favorite'),
             ),
             if (historyEntry?.lastEpisodeOrChapterName != null &&
                 historyEntry!.lastEpisodeOrChapterName!.trim().isNotEmpty)

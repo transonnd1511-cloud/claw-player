@@ -160,10 +160,11 @@ void main() {
 
         // Toggle favorite on and off.
         expect(await db.isFavorite('comic-plugin', 'comic-1'), isFalse);
-        await tester.tap(find.text('Favorite'));
+        expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+        await tester.tap(find.byKey(const Key('reader-favorite-button')));
         await tester.pumpAndSettle();
         expect(await db.isFavorite('comic-plugin', 'comic-1'), isTrue);
-        expect(find.text('Favorited'), findsOneWidget);
+        expect(find.byIcon(Icons.favorite), findsOneWidget);
 
         // Tap Chapter 1 -> saves history and opens ComicReaderScreen.
         await tester.tap(find.text('Chapter 1'));
