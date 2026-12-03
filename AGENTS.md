@@ -21,6 +21,18 @@ When bumping versions or building release artifacts, **always** follow these rul
        --title "Claw Media v${VERSION}"
      ```
 
+## Version Update & `app_config.json` Management
+
+- **`app_config.json` location**: Keep `app_config.json` on the app development branch (`feat/claw-media-v1`), **not** on the `sources` branch (`sources` is strictly for hosted media plugins/manifests).
+- **Default config URL**: `defaultAppConfigUrl` in `lib/app/providers.dart` points to `https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/feat/claw-media-v1/app_config.json` (overridable via `--dart-define=APP_CONFIG_URL=...` or `.env`).
+- **Never advertise an unreleased version**: `appUpdate.latestVersion` in `app_config.json` must **only** be updated **after** the corresponding `v<X.Y.Z>` GitHub Release and `claw-media-v<X.Y.Z>.apk` asset are published.
+- **Release workflow order**:
+  1. Bump `pubspec.yaml` (`version: <X.Y.Z>+<build>`) and `currentVersion` fallback in `lib/app/providers.dart`, then commit & push.
+  2. Build and rename the APK to `build/app/outputs/flutter-apk/claw-media-v<X.Y.Z>.apk`.
+  3. Publish GitHub Release `v<X.Y.Z>` with `claw-media-v<X.Y.Z>.apk` attached.
+  4. Update `app_config.json` (`latestVersion`, `changelog`, `downloads.android` / `downloads.androidTv` pointing to the published release asset URL) and push to `feat/claw-media-v1`.
+- **Rollback rule**: If a release is deleted or version is reverted, always revert `app_config.json` (`latestVersion` and `downloads`) to match the actual latest published version.
+
 ## Verification Commands
 
 - **Static analysis**: `flutter analyze`
