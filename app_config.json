@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "appUpdate": {
+    "latestVersion": "1.0.1",
+    "minSupportedVersion": "1.0.0",
+    "changelog": "Add closed captions (CC), per-source toggle, and MissAV source_repo_2.",
+    "downloads": {
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.1/claw-media-v1.0.1.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.1/claw-media-v1.0.1.apk"
+    }
+  }
+}

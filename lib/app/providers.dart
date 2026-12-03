@@ -14,7 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 const String defaultAppConfigUrl =
-    'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/app_config.json';
+    'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/feat/claw-media-v1/app_config.json';
 
 String _resolveAppConfigUrl() {
   const envUrl = String.fromEnvironment('APP_CONFIG_URL');
