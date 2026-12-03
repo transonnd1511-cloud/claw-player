@@ -189,81 +189,92 @@ function parseMovieCards(rawHtml) {
   return { items, totalPages };
 }
 
-function extractStreamUrl(html) {
-  let uuid = '';
-  let streamUrl = '';
+function unpackPacker(p, a, c, k) {
+  const base36 = function (n) {
+    return (n < a ? '' : base36(Math.floor(n / a))) +
+      ((n = n % a) > 35 ? String.fromCharCode(n + 29) : n.toString(36));
+  };
+  const dict = {};
+  let count = c;
+  while (count--) {
+    dict[base36(count)] = k[count] || base36(count);
+  }
+  return p.replace(/\b\w+\b/g, function (word) {
+    return Object.prototype.hasOwnProperty.call(dict, word) ? dict[word] : word;
+  });
+}
 
-  const evalMatch = html.match(
-    /eval\(function\(p,a,c,k,e,d\)[\s\S]*?'([^']+)'\.split\('\|'\)/i,
+function extractStreams(html) {
+  const streams = [];
+  const seenUrls = {};
+  const addStream = function (url, quality) {
+    if (!url) return;
+    const clean = String(url).trim().replace(/\.+$/, '');
+    if (!clean || seenUrls[clean]) return;
+    seenUrls[clean] = true;
+    streams.push({ url: clean, quality: quality || 'HLS' });
+  };
+
+  // Strategy 1: Unpack Dean Edwards Packer `eval(function(p,a,c,k,e,d){...}('...',a,c,'...'.split('|'),0,{}))`
+  const packerRegex =
+    /eval\(function\(p,a,c,k,e,d\)[\s\S]*?return p\}\('((?:\\.|[^'\\])*)'\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*'((?:\\.|[^'\\])*)'\.split\('\|'\)/gi;
+  let packerMatch;
+  while ((packerMatch = packerRegex.exec(html)) !== null) {
+    const p = packerMatch[1].replace(/\\'/g, "'").replace(/\\\\/g, '\\');
+    const a = parseInt(packerMatch[2], 10);
+    const c = parseInt(packerMatch[3], 10);
+    const k = packerMatch[4].split('|');
+    const unpacked = unpackPacker(p, a, c, k);
+    const matches = unpacked.match(/https?:\/\/[^'"\s;\\]+\.m3u8[^'"\s;\\]*/gi) || [];
+    for (let i = 0; i < matches.length; i++) {
+      const u = matches[i];
+      const q = u.includes('1080p')
+        ? '1080p'
+        : u.includes('720p')
+          ? '720p'
+          : u.includes('480p')
+            ? '480p'
+            : 'Auto HLS';
+      addStream(u, q);
+    }
+  }
+
+  if (streams.length > 0) {
+    return streams;
+  }
+
+  // Strategy 2: Direct CDN URLs in HTML
+  const directMatch = html.match(
+    /https?:\/\/[^'"\s;\\]*(?:surrit|mrstcdn|sixyik|nineyu|fourhoi)[^'"\s;\\]*\.m3u8[^'"\s;\\]*/gi,
   );
-  if (evalMatch) {
-    const parts = evalMatch[1].split('|');
-    const hasSurrit = parts.some(
-      (part) => part === 'surrit' || part === 'sixyik',
-    );
-    if (hasSurrit) {
-      const uuidParts = parts.filter((part) => /^[0-9a-f]{8,12}$/.test(part));
-      if (uuidParts.length >= 5) {
-        uuid = uuidParts.slice(0, 5).join('-');
-      }
+  if (directMatch) {
+    for (let i = 0; i < directMatch.length; i++) {
+      addStream(directMatch[i], 'HLS');
     }
+    if (streams.length > 0) return streams;
   }
 
-  if (!uuid) {
-    const hostMatch =
-      html.match(/surrit\.com\/([0-9a-f-]{36})/i) ||
-      html.match(/sixyik\.com\/([0-9a-f-]{36})/i) ||
-      html.match(/nineyu\.com\/([0-9a-f-]{36})/i) ||
-      html.match(/fourhoi\.com\/([0-9a-f-]{36})/i);
-    if (hostMatch) {
-      uuid = hostMatch[1];
-    }
-  }
-
-  if (!uuid) {
+  // Strategy 3: Fallback UUID reconstruction
+  let uuid = '';
+  const hostMatch =
+    html.match(/surrit\.com\/([0-9a-f-]{36})/i) ||
+    html.match(/sixyik\.com\/([0-9a-f-]{36})/i) ||
+    html.match(/nineyu\.com\/([0-9a-f-]{36})/i) ||
+    html.match(/fourhoi\.com\/([0-9a-f-]{36})/i);
+  if (hostMatch) {
+    uuid = hostMatch[1];
+  } else {
     const blobMatch = html.match(
       /src=["']blob:[^"']+\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})["']/i,
     );
-    const sourceMatch = html.match(/data-source=["']([^"']+)["']/i);
     if (blobMatch) {
       uuid = blobMatch[1];
-    } else if (sourceMatch && sourceMatch[1].includes('m3u8')) {
-      streamUrl = sourceMatch[1];
     }
   }
-
-  if (!uuid && !streamUrl) {
-    const uuidRegex =
-      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-    const matches = html.match(uuidRegex) || [];
-    const blacklist = [
-      'snaptrckr',
-      'user_uuid',
-      'popunder',
-      'banner',
-      'monitoring',
-      'crypto',
-      'randomUUID',
-      'generateUUID',
-    ];
-    for (let i = 0; i < matches.length; i++) {
-      const u = matches[i];
-      const idx = html.indexOf(u);
-      const context =
-        idx !== -1
-          ? html.substring(Math.max(0, idx - 80), Math.min(html.length, idx + 80))
-          : '';
-      if (!blacklist.some((bad) => context.includes(bad))) {
-        uuid = u;
-        break;
-      }
-    }
-  }
-
   if (uuid) {
-    streamUrl = 'https://surrit.com/' + uuid + '/playlist.m3u8';
+    addStream('https://c-surrit.mrstcdn.store/' + uuid + '/playlist.m3u8', 'HLS');
   }
-  return streamUrl;
+  return streams;
 }
 
 async function getCategories() {
@@ -372,8 +383,8 @@ async function getDetail(id) {
     .concat(extractLinks('Genres'));
   const tags = Array.from(new Set(genres));
 
-  const streamUrl = extractStreamUrl(html);
-  const servers = streamUrl
+  const streams = extractStreams(html);
+  const servers = streams.length > 0
     ? [
         {
           name: 'MissAV Stream',
@@ -396,19 +407,18 @@ async function getDetail(id) {
 async function getStream(episodeId) {
   const pageUrl = resolvePageUrl(episodeId);
   const html = await fetchPage(pageUrl);
-  const streamUrl = extractStreamUrl(html);
-  if (!streamUrl) {
+  const extracted = extractStreams(html);
+  if (extracted.length === 0) {
     throw new Error('Could not extract MissAV stream URL from ' + pageUrl);
   }
+  const headers = buildHeaders();
   return {
-    streams: [
-      {
-        url: streamUrl,
-        quality: 'HLS',
-        headers: buildHeaders(),
-        subtitles: [],
-      },
-    ],
+    streams: extracted.map((item) => ({
+      url: item.url,
+      quality: item.quality,
+      headers,
+      subtitles: [],
+    })),
   };
 }
 
