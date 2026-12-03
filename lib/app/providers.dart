@@ -167,7 +167,7 @@ final appUpdateCheckProvider = FutureProvider<AppUpdateInfo?>((ref) async {
     return null;
   }
 
-  var currentVersion = '1.0.0';
+  var currentVersion = '1.0.1';
   try {
     final packageInfo = await PackageInfo.fromPlatform();
     if (packageInfo.version.trim().isNotEmpty) {
