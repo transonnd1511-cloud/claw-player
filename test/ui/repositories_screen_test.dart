@@ -260,10 +260,7 @@ void main() {
 
     expect(find.text('Community Sources v2'), findsOneWidget);
 
-    // Expand repository to see plugin list and edit config override.
-    await tester.tap(find.text('Community Sources v2'));
-    await tester.pumpAndSettle();
-
+    // Repository card is expanded by default, showing plugin list and Edit Config.
     expect(find.text('Demo Movie'), findsOneWidget);
     await tester.tap(find.text('Edit Config'));
     await tester.pumpAndSettle();
@@ -482,35 +479,63 @@ void main() {
       await tester.tap(find.text('Add Repo URL'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('All Media Repo'));
-      await tester.pumpAndSettle();
-
-      final movieSwitch = find.byKey(const Key('plugin-toggle-alpha-movie'));
-      expect(movieSwitch, findsOneWidget);
-
-      await tester.tap(movieSwitch);
-      await tester.pumpAndSettle();
-
-      final storedMovie = await (db.select(db.pluginsCache)
-            ..where((t) => t.pluginId.equals('alpha-movie')))
-          .getSingle();
-      expect(storedMovie.enabled, isFalse);
-
       await tester.tap(find.text('Danh sách nguồn'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Alpha Movie'), findsNothing);
+      final sourceSwitch = find.byKey(const Key('source-toggle-alpha-movie'));
+      expect(sourceSwitch, findsOneWidget);
+      expect(tester.widget<Switch>(sourceSwitch).value, isTrue);
+
+      await tester.tap(sourceSwitch);
+      await tester.pumpAndSettle();
+
+      var storedMovie = await (db.select(db.pluginsCache)
+            ..where((t) => t.pluginId.equals('alpha-movie')))
+          .getSingle();
+      expect(storedMovie.enabled, isFalse);
+      // Card remains visible in Danh sách nguồn with Switch off so it can be re-enabled.
+      expect(find.text('Alpha Movie'), findsOneWidget);
+      expect(tester.widget<Switch>(sourceSwitch).value, isFalse);
+
+      await tester.tap(sourceSwitch);
+      await tester.pumpAndSettle();
+
+      storedMovie = await (db.select(db.pluginsCache)
+            ..where((t) => t.pluginId.equals('alpha-movie')))
+          .getSingle();
+      expect(storedMovie.enabled, isTrue);
+      expect(tester.widget<Switch>(sourceSwitch).value, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Repositories tab renders plugin names cleanly on narrow 360px phone width',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      adapter.handler = (options) async {
+        if (options.uri.toString() == repoUrl) {
+          return _jsonResponse(buildMultiTypeManifest());
+        }
+        return _textResponse('module.exports = {};');
+      };
+
+      await tester.pumpWidget(buildTestApp());
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Repositories'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('plugin-toggle-alpha-movie')));
+      await tester.enterText(find.byType(TextField).first, repoUrl);
+      await tester.tap(find.text('Add Repo URL'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Danh sách nguồn'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Alpha Movie'), findsOneWidget);
+      final titleBox = tester.getSize(find.text('Alpha Movie'));
+      expect(titleBox.width, greaterThan(60));
+      expect(titleBox.height, lessThan(40));
     },
   );
 }

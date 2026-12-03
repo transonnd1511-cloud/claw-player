@@ -577,8 +577,13 @@ void main() {
         ['demo-iptv'],
       );
 
-      // Sync preserves disabled state for demo-movie.
+      // Sync preserves disabled state and skips downloading demo-movie.
+      adapter.requests.clear();
       await service.syncRepository(repoUrl, forceRefresh: true);
+      expect(
+        adapter.requests.map((r) => r.uri.toString()),
+        isNot(contains(movieScriptUrl)),
+      );
       expect(
         (await service.listEnabledPlugins()).map((p) => p.pluginId).toList(),
         ['demo-iptv'],

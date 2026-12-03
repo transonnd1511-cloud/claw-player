@@ -92,6 +92,15 @@ final enabledPluginsProvider =
   return ref.watch(repoManagerProvider).listEnabledPlugins(type: type);
 });
 
+/// Lists all plugins from enabled repositories (including individually disabled
+/// ones) for management in the Active Sources tab.
+final availablePluginsProvider =
+    FutureProvider.family<List<PluginsCacheData>, PluginType?>((ref, type) {
+  return ref
+      .watch(repoManagerProvider)
+      .listPluginsFromEnabledRepos(type: type);
+});
+
 /// Currently selected active plugin ID shared across Home and Sources screens.
 final activePluginIdProvider = StateProvider<String?>((ref) => null);
 
@@ -192,7 +201,7 @@ final appUpdateCheckProvider = FutureProvider<AppUpdateInfo?>((ref) async {
     return null;
   }
 
-  var currentVersion = '1.0.0';
+  var currentVersion = '1.0.1';
   try {
     final packageInfo = await PackageInfo.fromPlatform();
     if (packageInfo.version.trim().isNotEmpty) {

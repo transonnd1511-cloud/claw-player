@@ -114,9 +114,21 @@ class RepoManagerService {
     final jsonMap = _decodeJsonMap(response.data);
     final repo = SourceRepo.fromJson(jsonMap, sourceUrl: url);
     final newEtag = response.headers.value('etag');
+    final existingPlugins = await (_db.select(_db.pluginsCache)
+          ..where((t) => t.repoUrl.equals(url)))
+        .get();
+    final disabledIds = {
+      for (final p in existingPlugins)
+        if (!p.enabled) p.pluginId,
+    };
+    final existingPayloads = {
+      for (final p in existingPlugins) p.pluginId: p.scriptPayload,
+    };
     final payloads = await _downloadPluginPayloads(
       repo.plugins,
       bypassCache: effectiveForce || repo.lockVersion,
+      skipPluginIds: disabledIds,
+      fallbackPayloads: existingPayloads,
     );
 
     await _persistRepository(
@@ -148,12 +160,37 @@ class RepoManagerService {
   }
 
   /// Enables or disables a single cached plugin keyed by `(repoUrl, pluginId)`.
-  Future<void> togglePlugin(String repoUrl, String pluginId, bool enabled) {
-    return (_db.update(_db.pluginsCache)
+  ///
+  /// When enabling a plugin whose [scriptPayload] is empty (e.g. skipped while
+  /// disabled), downloads its `entryUrl` on demand first.
+  Future<void> togglePlugin(String repoUrl, String pluginId, bool enabled) async {
+    String? downloadedPayload;
+    if (enabled) {
+      final current = await (_db.select(_db.pluginsCache)
+            ..where(
+              (t) => t.repoUrl.equals(repoUrl) & t.pluginId.equals(pluginId),
+            ))
+          .getSingleOrNull();
+      if (current != null && current.scriptPayload.isEmpty) {
+        downloadedPayload = await _downloadSinglePayload(
+          current.entryUrl,
+          pluginId: current.pluginId,
+        );
+      }
+    }
+
+    await (_db.update(_db.pluginsCache)
           ..where(
             (t) => t.repoUrl.equals(repoUrl) & t.pluginId.equals(pluginId),
           ))
-        .write(PluginsCacheCompanion(enabled: Value(enabled)));
+        .write(
+      PluginsCacheCompanion(
+        enabled: Value(enabled),
+        scriptPayload: downloadedPayload != null
+            ? Value(downloadedPayload)
+            : const Value.absent(),
+      ),
+    );
   }
 
   /// Lists all registered repositories ordered by name.
@@ -161,6 +198,30 @@ class RepoManagerService {
     return (_db.select(_db.repositories)
           ..orderBy([(t) => OrderingTerm.asc(t.repoName)]))
         .get();
+  }
+
+  /// Lists all cached plugins whose parent repository is enabled, optionally
+  /// filtered by [type]. Includes individually disabled plugins so the UI can
+  /// toggle them back on.
+  Future<List<PluginsCacheData>> listPluginsFromEnabledRepos({
+    PluginType? type,
+  }) async {
+    final query = _db.select(_db.pluginsCache).join([
+      innerJoin(
+        _db.repositories,
+        _db.repositories.url.equalsExp(_db.pluginsCache.repoUrl),
+      ),
+    ])
+      ..where(
+        _db.repositories.enabled.equals(true) &
+            (type != null
+                ? _db.pluginsCache.type.equals(type.name)
+                : const Constant(true)),
+      )
+      ..orderBy([OrderingTerm.asc(_db.pluginsCache.name)]);
+
+    final rows = await query.get();
+    return rows.map((row) => row.readTable(_db.pluginsCache)).toList();
   }
 
   /// Lists cached plugins whose parent repository and plugin entry are both
@@ -221,28 +282,46 @@ class RepoManagerService {
     };
   }
 
+  Future<String> _downloadSinglePayload(
+    String entryUrl, {
+    required String pluginId,
+    bool bypassCache = false,
+  }) async {
+    final response = await _dio.get<String>(
+      entryUrl,
+      options: Options(
+        responseType: ResponseType.plain,
+        headers: bypassCache
+            ? const <String, dynamic>{'Cache-Control': 'no-cache'}
+            : null,
+      ),
+    );
+    final body = response.data;
+    if (body == null) {
+      throw FormatException(
+        'Empty payload downloaded for plugin "$pluginId"',
+      );
+    }
+    return body;
+  }
+
   Future<Map<String, String>> _downloadPluginPayloads(
     List<PluginManifest> plugins, {
     bool bypassCache = false,
+    Set<String> skipPluginIds = const {},
+    Map<String, String> fallbackPayloads = const {},
   }) async {
     final payloads = <String, String>{};
     for (final plugin in plugins) {
-      final response = await _dio.get<String>(
-        plugin.entryUrl,
-        options: Options(
-          responseType: ResponseType.plain,
-          headers: bypassCache
-              ? const <String, dynamic>{'Cache-Control': 'no-cache'}
-              : null,
-        ),
-      );
-      final body = response.data;
-      if (body == null) {
-        throw FormatException(
-          'Empty payload downloaded for plugin "${plugin.id}"',
-        );
+      if (skipPluginIds.contains(plugin.id)) {
+        payloads[plugin.id] = fallbackPayloads[plugin.id] ?? '';
+        continue;
       }
-      payloads[plugin.id] = body;
+      payloads[plugin.id] = await _downloadSinglePayload(
+        plugin.entryUrl,
+        pluginId: plugin.id,
+        bypassCache: bypassCache,
+      );
     }
     return payloads;
   }

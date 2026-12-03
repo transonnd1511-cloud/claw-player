@@ -45,6 +45,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   void _invalidatePluginProviders([String? repoUrl]) {
     ref.invalidate(repositoriesListProvider);
     ref.invalidate(enabledPluginsProvider);
+    ref.invalidate(availablePluginsProvider);
     if (repoUrl != null) {
       ref.invalidate(repoPluginsProvider(repoUrl));
     }
@@ -212,7 +213,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   @override
   Widget build(BuildContext context) {
     final reposAsync = ref.watch(repositoriesListProvider);
-    final enabledPluginsAsync = ref.watch(enabledPluginsProvider(null));
+    final availablePluginsAsync = ref.watch(availablePluginsProvider(null));
     final activePlugin = ref.watch(activePluginProvider).valueOrNull;
 
     final repoNameByUrl = <String, String>{
@@ -244,7 +245,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
           children: [
             _buildActiveSourcesTab(
               context,
-              enabledPluginsAsync: enabledPluginsAsync,
+              enabledPluginsAsync: availablePluginsAsync,
               activePlugin: activePlugin,
               repoNameByUrl: repoNameByUrl,
             ),
@@ -363,8 +364,11 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                       plugin: plugin,
                       repoName:
                           repoNameByUrl[plugin.repoUrl] ?? plugin.repoUrl,
-                      isActive: activePlugin?.pluginId == plugin.pluginId,
+                      isActive:
+                          plugin.enabled &&
+                          activePlugin?.pluginId == plugin.pluginId,
                       onSelect: () => _selectActivePlugin(plugin),
+                      onToggle: (value) => _togglePlugin(plugin, value),
                       onEditConfig: () => _showEditConfigDialog(plugin),
                       onDebug: () => _openPlayground(pluginId: plugin.pluginId),
                     );
@@ -524,7 +528,6 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                       repo: repo,
                       isSyncing: _syncingUrls.contains(repo.url),
                       onToggle: (value) => _toggleRepository(repo, value),
-                      onTogglePlugin: _togglePlugin,
                       onSync: () => _syncRepository(repo),
                       onDelete: () => _deleteRepository(repo),
                       onEditConfig: _showEditConfigDialog,
@@ -548,6 +551,7 @@ class _ActiveSourceCard extends StatelessWidget {
     required this.repoName,
     required this.isActive,
     required this.onSelect,
+    required this.onToggle,
     required this.onEditConfig,
     required this.onDebug,
   });
@@ -556,113 +560,122 @@ class _ActiveSourceCard extends StatelessWidget {
   final String repoName;
   final bool isActive;
   final VoidCallback onSelect;
+  final ValueChanged<bool> onToggle;
   final VoidCallback onEditConfig;
   final VoidCallback onDebug;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      key: ValueKey('active-source-card-${plugin.pluginId}'),
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: isActive
-              ? theme.colorScheme.primary
-              : theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
-          width: isActive ? 1.5 : 1,
+    return Opacity(
+      opacity: plugin.enabled ? 1.0 : 0.6,
+      child: Card(
+        key: ValueKey('active-source-card-${plugin.pluginId}'),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: isActive
+                ? theme.colorScheme.primary
+                : theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+            width: isActive ? 1.5 : 1,
+          ),
         ),
-      ),
-      child: InkWell(
-        onTap: onSelect,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  PluginLogoAvatar(
-                    iconUrl: plugin.iconUrl,
-                    type: plugin.type,
-                    size: 42,
-                    borderRadius: 10,
-                    highlighted: isActive,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              plugin.name,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.secondaryContainer,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                plugin.type.toUpperCase(),
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSecondaryContainer,
+        child: InkWell(
+          onTap: plugin.enabled ? onSelect : null,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    PluginLogoAvatar(
+                      iconUrl: plugin.iconUrl,
+                      type: plugin.type,
+                      size: 42,
+                      borderRadius: 10,
+                      highlighted: isActive,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                plugin.name,
+                                style: theme.textTheme.titleSmall?.copyWith(
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                            ),
-                            if (isActive)
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 8,
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: theme.colorScheme.primary,
+                                  color: theme.colorScheme.secondaryContainer,
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
-                                  'Đang dùng',
+                                  plugin.type.toUpperCase(),
                                   style: theme.textTheme.labelSmall?.copyWith(
-                                    color: Colors.white,
+                                    color:
+                                        theme.colorScheme.onSecondaryContainer,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '$repoName • v${plugin.version} • ${plugin.format.toUpperCase()}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
+                              if (isActive)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.primary,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    'Đang dùng',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 2),
+                          Text(
+                            '$repoName • v${plugin.version} • ${plugin.format.toUpperCase()}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
+                    Switch(
+                      key: Key('source-toggle-${plugin.pluginId}'),
+                      value: plugin.enabled,
+                      onChanged: onToggle,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  if (!isActive)
+                  if (!isActive && plugin.enabled)
                     FilledButton.tonalIcon(
                       onPressed: onSelect,
                       icon: const Icon(Icons.play_arrow_rounded, size: 18),
@@ -685,6 +698,7 @@ class _ActiveSourceCard extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -694,7 +708,6 @@ class _RepositoryTile extends ConsumerWidget {
     required this.repo,
     required this.isSyncing,
     required this.onToggle,
-    required this.onTogglePlugin,
     required this.onSync,
     required this.onDelete,
     required this.onEditConfig,
@@ -704,7 +717,6 @@ class _RepositoryTile extends ConsumerWidget {
   final Repository repo;
   final bool isSyncing;
   final ValueChanged<bool> onToggle;
-  final void Function(PluginsCacheData plugin, bool enabled) onTogglePlugin;
   final VoidCallback onSync;
   final VoidCallback onDelete;
   final ValueChanged<PluginsCacheData> onEditConfig;
@@ -721,6 +733,7 @@ class _RepositoryTile extends ConsumerWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
+        initiallyExpanded: true,
         title: Text(repo.repoName),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -787,40 +800,44 @@ class _RepositoryTile extends ConsumerWidget {
               return Column(
                 children: [
                   for (final plugin in plugins)
-                    ListTile(
-                      leading: PluginLogoAvatar(
-                        iconUrl: plugin.iconUrl,
-                        type: plugin.type,
-                        size: 36,
-                        borderRadius: 8,
-                      ),
-                      title: Text(plugin.name),
-                      subtitle: Text(
-                        '${plugin.type.toUpperCase()} • ${plugin.format.toUpperCase()} • v${plugin.version}',
-                      ),
-                      trailing: Wrap(
-                        spacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Switch(
-                            key: Key('plugin-toggle-${plugin.pluginId}'),
-                            value: plugin.enabled,
-                            onChanged: repo.enabled
-                                ? (value) => onTogglePlugin(plugin, value)
-                                : null,
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          leading: PluginLogoAvatar(
+                            iconUrl: plugin.iconUrl,
+                            type: plugin.type,
+                            size: 36,
+                            borderRadius: 8,
                           ),
-                          OutlinedButton(
-                            onPressed: () => onEditConfig(plugin),
-                            child: const Text('Edit Config'),
+                          title: Text(plugin.name),
+                          subtitle: Text(
+                            '${plugin.type.toUpperCase()} • ${plugin.format.toUpperCase()} • v${plugin.version}',
                           ),
-                          if (plugin.format == PluginFormat.js.name)
-                            TextButton(
-                              onPressed: () =>
-                                  onOpenPlayground(plugin.pluginId),
-                              child: const Text('Playground'),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(68, 0, 16, 10),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                OutlinedButton(
+                                  onPressed: () => onEditConfig(plugin),
+                                  child: const Text('Edit Config'),
+                                ),
+                                if (plugin.format == PluginFormat.js.name)
+                                  TextButton(
+                                    onPressed: () =>
+                                        onOpenPlayground(plugin.pluginId),
+                                    child: const Text('Playground'),
+                                  ),
+                              ],
                             ),
-                        ],
-                      ),
+                          ),
+                        ),
+                      ],
                     ),
                 ],
               );
