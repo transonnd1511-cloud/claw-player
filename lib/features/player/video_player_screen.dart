@@ -183,7 +183,6 @@ class VideoPlayerScreen extends ConsumerStatefulWidget {
 
 class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   static const Duration _seekStep = Duration(seconds: 10);
-  static const Duration _skipIntroStep = Duration(seconds: 85);
   static const Duration _osdAutoHideDelay = Duration(seconds: 5);
   static const Duration _historySaveInterval = Duration(seconds: 10);
   static const Duration _hudDisplayDuration = Duration(milliseconds: 1200);
@@ -334,10 +333,12 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     }
 
     if (_isMobilePlatform) {
+      _isFullscreen = true;
       _applyPreferredOrientations(const [
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
       ]);
+      _applySystemUiMode(SystemUiMode.immersiveSticky);
     }
 
     _initPlayer();
@@ -1257,7 +1258,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (_isMobilePlatform) {
       _applyPreferredOrientations(DeviceOrientation.values);
     }
-    if (_isFullscreen) {
+    if (_isFullscreen || _isMobilePlatform) {
       _applySystemUiMode(SystemUiMode.edgeToEdge);
     }
     unawaited(_saveHistory());
@@ -1422,11 +1423,22 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     ),
                     if (_isBuffering || _isSwitchingEpisode)
                       const Center(child: CircularProgressIndicator()),
-                    if (_osdVisible && !_isLocked)
-                      _buildOsdOverlay(
-                        context,
-                        canSwitchPrevNext: canSwitchPrevNext,
-                      ),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 250),
+                      switchInCurve: Curves.easeOut,
+                      switchOutCurve: Curves.easeIn,
+                      child: (_osdVisible && !_isLocked)
+                          ? IgnorePointer(
+                              ignoring: !_osdVisible || _isLocked,
+                              child: _buildOsdOverlay(
+                                context,
+                                canSwitchPrevNext: canSwitchPrevNext,
+                              ),
+                            )
+                          : const SizedBox.shrink(
+                              key: Key('player-osd-hidden'),
+                            ),
+                    ),
                     if (_autoNextCountdown != null && !_isLocked)
                       _buildAutoNextBanner(context),
                     if (_playbackError != null) _buildErrorOverlay(context),
@@ -1778,6 +1790,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                       ),
                     ),
                     IconButton(
+                      key: const Key('player-fullscreen-button'),
+                      tooltip: _isFullscreen
+                          ? 'Exit Fullscreen (F)'
+                          : 'Fullscreen (F)',
+                      color: Colors.white,
+                      onPressed: _toggleFullscreen,
+                      icon: Icon(
+                        _isFullscreen
+                            ? Icons.fullscreen_exit
+                            : Icons.fullscreen,
+                      ),
+                    ),
+                    IconButton(
                       key: const Key('player-lock-button'),
                       tooltip: 'Lock screen',
                       color: Colors.white,
@@ -1872,17 +1897,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                               color: Colors.white,
                               onPressed: () => _handleTrackStep(1),
                               icon: const Icon(Icons.skip_next),
-                            ),
-                          if (!_isIptv)
-                            Tooltip(
-                              message: 'Skip Intro (+85s)',
-                              child: OutlinedButton.icon(
-                                key: const Key('player-skip-intro-button'),
-                                onPressed: () =>
-                                    unawaited(_seekRelative(_skipIntroStep)),
-                                icon: const Icon(Icons.fast_forward, size: 18),
-                                label: const Text('Skip Intro'),
-                              ),
                             ),
                           if (!_isIptv)
                             OutlinedButton.icon(

@@ -547,14 +547,14 @@ void main() {
       await tester.pump();
       expect(fakePlatform.seeks.last, const Duration(seconds: 30));
 
-      // Enter toggles OSD overlay off, Select toggles it back on.
+      // Enter toggles OSD overlay off (fades out), Select toggles it back on.
       expect(find.byKey(const Key('player-osd-overlay')), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('player-osd-overlay')), findsNothing);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('player-osd-overlay')), findsOneWidget);
 
       // Quality selector switches stream.

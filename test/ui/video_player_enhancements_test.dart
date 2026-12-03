@@ -6,6 +6,7 @@ import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -254,24 +255,6 @@ void main() {
     );
   });
 
-  testWidgets('skip intro (+85s) seeks +85s', (tester) async {
-    final fakePlatform = _FakePlatformPlayer();
-    await tester.pumpWidget(
-      buildPlayer(fakePlatform, initialPositionSeconds: 15),
-    );
-    await tester.pump();
-    await tester.pump();
-
-    final skipButton = find.byKey(const Key('player-skip-intro-button'));
-    expect(skipButton, findsOneWidget);
-    expect(find.byTooltip('Skip Intro (+85s)'), findsOneWidget);
-
-    await tester.tap(skipButton);
-    await tester.pump();
-
-    expect(fakePlatform.seeks.last, const Duration(seconds: 100));
-  });
-
   testWidgets(
     'episodes button opens episode list and jumping to episode 2 calls PluginRepository.getStream',
     (tester) async {
@@ -424,7 +407,7 @@ void main() {
     expect(find.byKey(const Key('player-lock-button')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('player-lock-button')));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('player-osd-overlay')), findsNothing);
     expect(find.byKey(const Key('player-unlock-button')), findsOneWidget);
@@ -490,7 +473,10 @@ void main() {
 
       // Hide OSD first so double-tap hits the video surface cleanly.
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      // Still fading out mid-animation.
+      expect(find.byKey(const Key('player-osd-overlay')), findsOneWidget);
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('player-osd-overlay')), findsNothing);
 
       // Double-tap right half -> +10s.
@@ -534,6 +520,8 @@ void main() {
   testWidgets('desktop shortcuts M toggles mute and F toggles fullscreen', (
     tester,
   ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final fakePlatform = _FakePlatformPlayer();
     await tester.pumpWidget(buildPlayer(fakePlatform));
     await tester.pump();
@@ -693,4 +681,39 @@ void main() {
     expect(fakePlatform.subtitleTracks.last.uri, isTrue);
     expect(find.text('sample_movie.srt (Local)'), findsOneWidget);
   });
+
+  testWidgets(
+    'mobile player hides system status bar (immersiveSticky) on open and restores on dispose',
+    (tester) async {
+      final uiModeCalls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemChrome.setEnabledSystemUIMode') {
+          uiModeCalls.add(call.arguments.toString());
+        }
+        return null;
+      });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      final fakePlatform = _FakePlatformPlayer();
+      await tester.pumpWidget(buildPlayer(fakePlatform));
+      await tester.pump();
+
+      expect(
+        uiModeCalls,
+        contains(SystemUiMode.immersiveSticky.toString()),
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      expect(
+        uiModeCalls.last,
+        SystemUiMode.edgeToEdge.toString(),
+      );
+    },
+  );
 }
