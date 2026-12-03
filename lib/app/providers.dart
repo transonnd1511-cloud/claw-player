@@ -9,8 +9,30 @@ import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+
+const String defaultAppConfigUrl =
+    'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/app_config.json';
+
+String _resolveAppConfigUrl() {
+  const envUrl = String.fromEnvironment('APP_CONFIG_URL');
+  if (envUrl.trim().isNotEmpty) {
+    return envUrl.trim();
+  }
+  try {
+    if (dotenv.isInitialized) {
+      final dotenvUrl = dotenv.env['APP_CONFIG_URL']?.trim();
+      if (dotenvUrl != null && dotenvUrl.isNotEmpty) {
+        return dotenvUrl;
+      }
+    }
+  } catch (_) {
+    // Ignore dotenv errors in isolated test runs.
+  }
+  return defaultAppConfigUrl;
+}
 
 /// Singleton Drift SQLite database provider.
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
@@ -31,7 +53,10 @@ final dioProvider = Provider<Dio>((ref) {
 
 /// Remote app configuration and update checker service.
 final appConfigServiceProvider = Provider<AppConfigService>((ref) {
-  return AppConfigService(ref.watch(dioProvider));
+  return AppConfigService(
+    ref.watch(dioProvider),
+    configUrl: _resolveAppConfigUrl(),
+  );
 });
 
 /// Source repository synchronization and plugin cache manager.
