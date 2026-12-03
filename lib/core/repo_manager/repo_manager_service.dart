@@ -147,6 +147,15 @@ class RepoManagerService {
         .write(RepositoriesCompanion(enabled: Value(enabled)));
   }
 
+  /// Enables or disables a single cached plugin keyed by `(repoUrl, pluginId)`.
+  Future<void> togglePlugin(String repoUrl, String pluginId, bool enabled) {
+    return (_db.update(_db.pluginsCache)
+          ..where(
+            (t) => t.repoUrl.equals(repoUrl) & t.pluginId.equals(pluginId),
+          ))
+        .write(PluginsCacheCompanion(enabled: Value(enabled)));
+  }
+
   /// Lists all registered repositories ordered by name.
   Future<List<Repository>> listRepositories() {
     return (_db.select(_db.repositories)

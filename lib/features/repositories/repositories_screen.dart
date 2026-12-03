@@ -106,6 +106,21 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     }
   }
 
+  Future<void> _togglePlugin(PluginsCacheData plugin, bool enabled) async {
+    try {
+      await ref
+          .read(repoManagerProvider)
+          .togglePlugin(plugin.repoUrl, plugin.pluginId, enabled);
+      _invalidatePluginProviders(plugin.repoUrl);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to update source: $error')),
+        );
+      }
+    }
+  }
+
   Future<void> _syncRepository(Repository repo) async {
     setState(() => _syncingUrls.add(repo.url));
     try {
@@ -509,6 +524,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                       repo: repo,
                       isSyncing: _syncingUrls.contains(repo.url),
                       onToggle: (value) => _toggleRepository(repo, value),
+                      onTogglePlugin: _togglePlugin,
                       onSync: () => _syncRepository(repo),
                       onDelete: () => _deleteRepository(repo),
                       onEditConfig: _showEditConfigDialog,
@@ -678,6 +694,7 @@ class _RepositoryTile extends ConsumerWidget {
     required this.repo,
     required this.isSyncing,
     required this.onToggle,
+    required this.onTogglePlugin,
     required this.onSync,
     required this.onDelete,
     required this.onEditConfig,
@@ -687,6 +704,7 @@ class _RepositoryTile extends ConsumerWidget {
   final Repository repo;
   final bool isSyncing;
   final ValueChanged<bool> onToggle;
+  final void Function(PluginsCacheData plugin, bool enabled) onTogglePlugin;
   final VoidCallback onSync;
   final VoidCallback onDelete;
   final ValueChanged<PluginsCacheData> onEditConfig;
@@ -782,7 +800,15 @@ class _RepositoryTile extends ConsumerWidget {
                       ),
                       trailing: Wrap(
                         spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          Switch(
+                            key: Key('plugin-toggle-${plugin.pluginId}'),
+                            value: plugin.enabled,
+                            onChanged: repo.enabled
+                                ? (value) => onTogglePlugin(plugin, value)
+                                : null,
+                          ),
                           OutlinedButton(
                             onPressed: () => onEditConfig(plugin),
                             child: const Text('Edit Config'),

@@ -550,5 +550,45 @@ void main() {
       expect(await db.isFavorite('demo-movie', 'm-1'), isFalse);
       expect((await db.getFavorites()).map((f) => f.itemId), ['n-1']);
     });
+
+    test('togglePlugin disables and re-enables a single plugin independently', () async {
+      adapter.handler = (options) async {
+        switch (options.uri.toString()) {
+          case repoUrl:
+            return _jsonResponse(buildManifest(includeIptv: true));
+          case movieScriptUrl:
+            return _textResponse('module.exports = {};');
+          case iptvJsonUrl:
+            return _textResponse('[]');
+          default:
+            return _textResponse('not found', statusCode: 404);
+        }
+      };
+
+      await service.addRepository(repoUrl);
+      expect(
+        (await service.listEnabledPlugins()).map((p) => p.pluginId).toList(),
+        ['demo-iptv', 'demo-movie'],
+      );
+
+      await service.togglePlugin(repoUrl, 'demo-movie', false);
+      expect(
+        (await service.listEnabledPlugins()).map((p) => p.pluginId).toList(),
+        ['demo-iptv'],
+      );
+
+      // Sync preserves disabled state for demo-movie.
+      await service.syncRepository(repoUrl, forceRefresh: true);
+      expect(
+        (await service.listEnabledPlugins()).map((p) => p.pluginId).toList(),
+        ['demo-iptv'],
+      );
+
+      await service.togglePlugin(repoUrl, 'demo-movie', true);
+      expect(
+        (await service.listEnabledPlugins()).map((p) => p.pluginId).toList(),
+        ['demo-iptv', 'demo-movie'],
+      );
+    });
   });
 }

@@ -460,4 +460,57 @@ void main() {
       expect(find.text(defaultUrl), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'toggles individual plugin source switch on/off and updates Active Sources',
+    (tester) async {
+      adapter.handler = (options) async {
+        final uri = options.uri.toString();
+        if (uri == repoUrl) {
+          return _jsonResponse(buildMultiTypeManifest());
+        }
+        return _textResponse('module.exports = {};');
+      };
+
+      await tester.pumpWidget(buildTestApp());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Repositories'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, repoUrl);
+      await tester.tap(find.text('Add Repo URL'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('All Media Repo'));
+      await tester.pumpAndSettle();
+
+      final movieSwitch = find.byKey(const Key('plugin-toggle-alpha-movie'));
+      expect(movieSwitch, findsOneWidget);
+
+      await tester.tap(movieSwitch);
+      await tester.pumpAndSettle();
+
+      final storedMovie = await (db.select(db.pluginsCache)
+            ..where((t) => t.pluginId.equals('alpha-movie')))
+          .getSingle();
+      expect(storedMovie.enabled, isFalse);
+
+      await tester.tap(find.text('Danh sách nguồn'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alpha Movie'), findsNothing);
+
+      await tester.tap(find.text('Repositories'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('plugin-toggle-alpha-movie')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Danh sách nguồn'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alpha Movie'), findsOneWidget);
+    },
+  );
 }
