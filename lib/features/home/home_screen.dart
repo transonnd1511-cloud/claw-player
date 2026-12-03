@@ -1,5 +1,6 @@
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/app_config/app_config_model.dart';
+import 'package:claw_media/core/app_config/app_updater.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
@@ -27,7 +28,8 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends ConsumerState<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen>
+    with WidgetsBindingObserver {
   static const String _exploreCategoryId = '__explore__';
 
   final TextEditingController _iptvSearchController = TextEditingController();
@@ -57,7 +59,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   };
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(appUpdateCheckProvider);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _iptvSearchController.dispose();
     super.dispose();
   }
@@ -1070,7 +1086,7 @@ class _PluginErrorState extends StatelessWidget {
   }
 }
 
-class _UpdateBanner extends ConsumerWidget {
+class _UpdateBanner extends ConsumerStatefulWidget {
   const _UpdateBanner({
     required this.update,
     required this.onDismiss,
@@ -1080,66 +1096,157 @@ class _UpdateBanner extends ConsumerWidget {
   final VoidCallback onDismiss;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_UpdateBanner> createState() => _UpdateBannerState();
+}
+
+class _UpdateBannerState extends ConsumerState<_UpdateBanner> {
+  bool _isDownloading = false;
+  double? _progress;
+
+  Future<void> _startUpdate(String downloadUrl) async {
+    if (_isDownloading) return;
+    setState(() {
+      _isDownloading = true;
+      _progress = 0;
+    });
+
+    try {
+      final status = await ref.read(appUpdaterProvider).downloadAndInstall(
+        downloadUrl,
+        version: widget.update.latestVersion,
+        onProgress: (value) {
+          if (!mounted) return;
+          setState(() => _progress = value);
+        },
+      );
+      if (!mounted) return;
+      switch (status) {
+        case AppUpdateInstallStatus.started:
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Đã tải xong, đang mở trình cài đặt...'),
+            ),
+          );
+          break;
+        case AppUpdateInstallStatus.permissionRequired:
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Vui lòng bật quyền cài đặt ứng dụng từ nguồn này rồi bấm Cập nhật lại.',
+              ),
+            ),
+          );
+          break;
+        case AppUpdateInstallStatus.unsupportedPlatform:
+          Clipboard.setData(ClipboardData(text: downloadUrl));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Download URL copied: $downloadUrl')),
+          );
+          break;
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Tải bản cập nhật thất bại: $error')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isDownloading = false;
+          _progress = null;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final service = ref.watch(appConfigServiceProvider);
     final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
     final downloadUrl = service.resolvePlatformDownloadUrl(
-      update,
+      widget.update,
       Theme.of(context).platform,
       isAndroidTv: isTv,
     );
+    final percentLabel = _progress != null
+        ? '${(_progress! * 100).round()}%'
+        : '';
 
     return Material(
       color: Theme.of(context).colorScheme.primaryContainer,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.system_update,
-              color: Theme.of(context).colorScheme.onPrimaryContainer,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Update available: v${update.latestVersion}',
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onPrimaryContainer,
+            Row(
+              children: [
+                Icon(
+                  Icons.system_update,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Update available: v${widget.update.latestVersion}',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.onPrimaryContainer,
                         ),
+                      ),
+                      if (widget.update.changelog != null &&
+                          widget.update.changelog!.trim().isNotEmpty)
+                        Text(
+                          widget.update.changelog!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onPrimaryContainer,
+                              ),
+                        ),
+                    ],
                   ),
-                  if (update.changelog != null &&
-                      update.changelog!.trim().isNotEmpty)
-                    Text(
-                      update.changelog!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onPrimaryContainer,
+                ),
+                if (downloadUrl != null)
+                  _isDownloading
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(
+                            percentLabel.isEmpty
+                                ? 'Đang tải...'
+                                : 'Đang tải $percentLabel',
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onPrimaryContainer,
+                                ),
                           ),
-                    ),
-                ],
-              ),
+                        )
+                      : FilledButton.tonal(
+                          key: const Key('home-update-button'),
+                          onPressed: () => _startUpdate(downloadUrl),
+                          child: const Text('Cập nhật'),
+                        ),
+                IconButton(
+                  tooltip: 'Dismiss update banner',
+                  onPressed: _isDownloading ? null : widget.onDismiss,
+                  icon: const Icon(Icons.close),
+                ),
+              ],
             ),
-            if (downloadUrl != null)
-              TextButton(
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: downloadUrl));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Download URL copied: $downloadUrl')),
-                  );
-                },
-                child: const Text('Download'),
-              ),
-            IconButton(
-              tooltip: 'Dismiss update banner',
-              onPressed: onDismiss,
-              icon: const Icon(Icons.close),
-            ),
+            if (_isDownloading) ...[
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: _progress),
+            ],
           ],
         ),
       ),

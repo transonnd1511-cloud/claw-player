@@ -1,4 +1,7 @@
 import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/app_config/app_config_model.dart';
+import 'package:claw_media/core/app_config/app_updater.dart';
+import 'package:dio/dio.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/home/home_screen.dart';
@@ -731,4 +734,75 @@ void main() {
       expect(find.text('Comic Chapter One'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'update banner downloads and launches installer via AppUpdater on Cập nhật tap',
+    (tester) async {
+      final localDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(localDb.close);
+      final repo = _FakeHomePluginRepository()
+        ..customItems = const [MediaItem(id: 'm1', title: 'Movie One')];
+      final fakeUpdater = _FakeAppUpdater();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(localDb),
+            pluginRepositoryProvider.overrideWithValue(repo),
+            enabledPluginsProvider.overrideWith((ref, _) async => [moviePlugin]),
+            appUpdateCheckProvider.overrideWith(
+              (ref) async => const AppUpdateInfo(
+                latestVersion: '1.0.2',
+                minSupportedVersion: '1.0.0',
+                changelog: 'Auto-update support',
+                downloads: {
+                  'android': 'https://example.com/claw-media-v1.0.2.apk',
+                },
+              ),
+            ),
+            appUpdaterProvider.overrideWithValue(fakeUpdater),
+          ],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Update available: v1.0.2'), findsOneWidget);
+      final updateBtn = find.byKey(const Key('home-update-button'));
+      expect(updateBtn, findsOneWidget);
+
+      await tester.tap(updateBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        fakeUpdater.requestedUrls,
+        ['https://example.com/claw-media-v1.0.2.apk'],
+      );
+      expect(fakeUpdater.requestedVersions, ['1.0.2']);
+      expect(
+        find.text('Đã tải xong, đang mở trình cài đặt...'),
+        findsOneWidget,
+      );
+    },
+  );
+}
+
+class _FakeAppUpdater extends AppUpdater {
+  _FakeAppUpdater() : super(Dio());
+
+  final List<String> requestedUrls = [];
+  final List<String> requestedVersions = [];
+
+  @override
+  Future<AppUpdateInstallStatus> downloadAndInstall(
+    String url, {
+    required String version,
+    void Function(double? progress)? onProgress,
+  }) async {
+    requestedUrls.add(url);
+    requestedVersions.add(version);
+    onProgress?.call(0.5);
+    onProgress?.call(1.0);
+    return AppUpdateInstallStatus.started;
+  }
 }

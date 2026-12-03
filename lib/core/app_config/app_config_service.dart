@@ -26,7 +26,12 @@ class AppConfigService {
     }
 
     try {
-      final response = await _dio.get<dynamic>(url);
+      final response = await _dio.get<dynamic>(
+        url,
+        options: Options(
+          headers: const <String, dynamic>{'Cache-Control': 'no-cache'},
+        ),
+      );
       final statusCode = response.statusCode;
       if (statusCode != null && (statusCode < 200 || statusCode >= 300)) {
         return null;

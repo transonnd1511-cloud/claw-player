@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:claw_media/core/app_config/app_config_model.dart';
 import 'package:claw_media/core/app_config/app_config_service.dart';
+import 'package:claw_media/core/app_config/app_updater.dart';
 import 'package:claw_media/core/plugin_engine/js_plugin_runtime.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/repo_manager_service.dart';
@@ -57,6 +58,11 @@ final appConfigServiceProvider = Provider<AppConfigService>((ref) {
     ref.watch(dioProvider),
     configUrl: _resolveAppConfigUrl(),
   );
+});
+
+/// Downloads and triggers installation for app updates.
+final appUpdaterProvider = Provider<AppUpdater>((ref) {
+  return AppUpdater(ref.watch(dioProvider));
 });
 
 /// Source repository synchronization and plugin cache manager.
@@ -201,7 +207,7 @@ final appUpdateCheckProvider = FutureProvider<AppUpdateInfo?>((ref) async {
     return null;
   }
 
-  var currentVersion = '1.0.1';
+  var currentVersion = '1.0.2';
   try {
     final packageInfo = await PackageInfo.fromPlatform();
     if (packageInfo.version.trim().isNotEmpty) {
