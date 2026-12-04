@@ -4,6 +4,13 @@
   "repoName": "Claw Player Official Sources",
   "author": "transonnd1511-cloud",
   "lockVersion": true,
+  "groups": [
+    { "id": "movie", "name": "Movie" },
+    { "id": "comic", "name": "Comic" },
+    { "id": "iptv", "name": "IPTV" },
+    { "id": "bilingual", "name": "Song ngữ" },
+    { "id": "sports", "name": "Thể thao" }
+  ],
   "plugins": [
     {
       "id": "kkphim-movie",
@@ -70,6 +77,23 @@
       "format": "m3u",
       "entryUrl": "https://raw.githubusercontent.com/khanh71/All-In-One-IPTV/main/http-iptv.m3u",
       "config": {}
+    },
+    {
+      "id": "gavangtv-sports",
+      "name": "Gà Vàng TV (Bóng đá)",
+      "type": "movie",
+      "group": "sports",
+      "version": "1.0.0",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/gavangtv.js",
+      "config": {
+        "baseUrl": "https://gavangvip.biz",
+        "apiBase": "https://seo.alpro-api-service.com",
+        "playbackBase": "https://playback.livetl005.com",
+        "playerReferer": "https://playyyz5.cc/",
+        "playerOrigin": "https://playyyz5.cc",
+        "brandParam": "gavangvip.biz"
+      }
     },
     {
       "id": "ted-talks-bilingual",
