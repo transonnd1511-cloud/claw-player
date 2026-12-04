@@ -6,12 +6,12 @@
 function getConfig() {
   const cfg = (typeof Claw !== 'undefined' && Claw.config) ? Claw.config : {};
   return {
-    baseUrl: String(cfg.baseUrl || 'https://sayhentai.vc').replace(/\/+$/, ''),
+    baseUrl: String(cfg.baseUrl || 'https://sayhentai.cx').replace(/\/+$/, ''),
     userAgent: String(
       cfg.userAgent ||
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
     ),
-    referer: String(cfg.referer || 'https://sayhentai.vc/'),
+    referer: String(cfg.referer || 'https://sayhentai.cx/'),
   };
 }
 
@@ -90,9 +90,9 @@ function parseListResponse(html, page, baseUrl) {
     const title = titleMatch ? cleanText(titleMatch[1]) : 'Unknown';
 
     const thumbMatch =
-      itemHtml.match(/<img[^>]+src="([^"]+)"/i) ||
       itemHtml.match(/<img[^>]+data-src="([^"]+)"/i) ||
-      itemHtml.match(/<img[^>]+data-lazy-src="([^"]+)"/i);
+      itemHtml.match(/<img[^>]+data-lazy-src="([^"]+)"/i) ||
+      itemHtml.match(/<img[^>]+src="(?!data:)([^"]+)"/i);
     const posterUrl = thumbMatch ? normalizeUrl(thumbMatch[1], baseUrl) : null;
 
     const chapterMatch = itemHtml.match(
@@ -257,7 +257,7 @@ async function getDetail(id) {
 
   const posterMatch =
     html.match(
-      /<div[^>]*class="summary_image[^"]*"[^>]*>[\s\S]*?<img[^>]+src="([^"]+)"/i
+      /<div[^>]*class="summary_image[^"]*"[^>]*>[\s\S]*?<img[^>]+(?:data-src|data-lazy-src|src)="([^"]+)"/i
     ) || html.match(/<meta property="og:image" content="([^"]+)"/i);
   const posterUrl = posterMatch ? normalizeUrl(posterMatch[1], baseUrl) : null;
 
@@ -313,7 +313,7 @@ async function getChapter(chapterId) {
 
   const images = [];
   const imgRegex =
-    /<div[^>]*class="page-break[^"]*"[^>]*>\s*<img[^>]+(?:src|data-src|data-lazy-src)="([^"]+)"/gi;
+    /<div[^>]*class="page-break[^"]*"[^>]*>\s*<img[^>]+(?:data-src|data-lazy-src|src)="(?!data:)([^"]+)"/gi;
   let match;
   while ((match = imgRegex.exec(html)) !== null) {
     const imgUrl = normalizeUrl(match[1], baseUrl);
@@ -326,7 +326,7 @@ async function getChapter(chapterId) {
     );
     if (readerMatch) {
       const readerHtml = readerMatch[1];
-      const fallbackRegex = /<img[^>]+(?:src|data-src|data-lazy-src)="([^"]+)"/gi;
+      const fallbackRegex = /<img[^>]+(?:data-src|data-lazy-src|src)="(?!data:)([^"]+)"/gi;
       let fm;
       while ((fm = fallbackRegex.exec(readerHtml)) !== null) {
         const imgUrl = normalizeUrl(fm[1], baseUrl);
