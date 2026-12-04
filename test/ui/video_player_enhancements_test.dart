@@ -2,6 +2,7 @@ import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/player/player_episodes_sheet.dart';
+import 'package:claw_media/features/player/subtitle_parser.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/models/media_models.dart';
@@ -590,7 +591,7 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
   });
 
-  testWidgets('CC toggle button and C shortcut toggle external subtitle track', (
+  testWidgets('C shortcut toggles external subtitle track on and off', (
     tester,
   ) async {
     final fakePlatform = _FakePlatformPlayer();
@@ -615,10 +616,10 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const Key('player-cc-button')), findsOneWidget);
-    expect(find.byKey(const Key('player-cc-toggle-button')), findsOneWidget);
+    expect(find.byKey(const Key('player-cc-import-button')), findsOneWidget);
     expect(fakePlatform.subtitleTracks.last.id, 'https://cdn.example.com/en.vtt');
 
-    await tester.tap(find.byKey(const Key('player-cc-toggle-button')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
     await tester.pump();
     expect(fakePlatform.subtitleTracks.last.id, 'no');
     expect(find.text('CC: Off'), findsOneWidget);
@@ -629,7 +630,7 @@ void main() {
     expect(find.text('CC: English (en)'), findsOneWidget);
   });
 
-  testWidgets('CC selector lists embedded tracks and selects one', (
+  testWidgets('CC selector lists embedded tracks, CC Auto, and selects one', (
     tester,
   ) async {
     final fakePlatform = _FakePlatformPlayer();
@@ -652,14 +653,15 @@ void main() {
 
     expect(find.text('Closed Captions (CC)'), findsOneWidget);
     expect(find.text('Vietnamese (vi) (Embedded)'), findsOneWidget);
+    expect(find.byKey(const Key('cc-option-auto')), findsOneWidget);
 
-    await tester.tap(find.text('Vietnamese (vi) (Embedded)'));
+    await tester.tap(find.byKey(const Key('cc-option-auto')));
     await tester.pumpAndSettle();
 
-    expect(fakePlatform.subtitleTracks.last.id, '1');
+    expect(fakePlatform.subtitleTracks.last.id, 'auto');
   });
 
-  testWidgets('CC selector loads local subtitle file via picker', (
+  testWidgets('dedicated Import CC button loads local subtitle file via picker', (
     tester,
   ) async {
     final fakePlatform = _FakePlatformPlayer();
@@ -671,15 +673,35 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.byKey(const Key('player-cc-button')));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('cc-load-local-file')));
+    await tester.tap(find.byKey(const Key('player-cc-import-button')));
     await tester.pumpAndSettle();
 
     expect(fakePlatform.subtitleTracks.last.id, '/tmp/sample_movie.srt');
     expect(fakePlatform.subtitleTracks.last.uri, isTrue);
     expect(find.text('sample_movie.srt (Local)'), findsOneWidget);
+  });
+
+  test('SubtitleParser parses WebVTT/SRT cues and finds cue at position', () {
+    const vtt = '''
+WEBVTT
+
+00:00:01.000 --> 00:00:04.000
+<i>Hello world!</i>
+
+00:00:05.500 --> 00:00:08.000
+Second line
+''';
+    final cues = SubtitleParser.parse(vtt);
+    expect(cues, hasLength(2));
+    expect(cues.first.text, 'Hello world!');
+    expect(
+      SubtitleParser.findTextAt(cues, const Duration(seconds: 2)),
+      'Hello world!',
+    );
+    expect(
+      SubtitleParser.findTextAt(cues, const Duration(seconds: 5)),
+      isNull,
+    );
   });
 
   testWidgets(

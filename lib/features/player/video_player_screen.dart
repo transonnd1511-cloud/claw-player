@@ -4,6 +4,7 @@ import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/player/player_episodes_sheet.dart';
+import 'package:claw_media/features/player/subtitle_parser.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -217,6 +218,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   List<mk.SubtitleTrack> _embeddedSubtitles = const [];
   mk.SubtitleTrack _activeSubtitleTrack = mk.SubtitleTrack.no();
   mk.SubtitleTrack? _lastEnabledSubtitleTrack;
+  String? _secondarySubtitleId;
+  List<SubtitleCue> _primaryCues = const [];
+  List<SubtitleCue> _secondaryCues = const [];
   double _ccFontSize = 32.0;
 
   bool _osdVisible = true;
@@ -453,6 +457,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       _playbackError = null;
       _isOpeningMedia = true;
       _embeddedSubtitles = const [];
+      _secondarySubtitleId = null;
+      _primaryCues = const [];
+      _secondaryCues = const [];
     });
 
     try {
@@ -825,15 +832,83 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     return options;
   }
 
+  bool get _isDualCcActive =>
+      _isCcEnabled &&
+      _secondarySubtitleId != null &&
+      _secondaryCues.isNotEmpty;
+
   String _ccButtonLabel() {
     if (!_isCcEnabled) return 'CC';
     final options = _availableCcTracks();
+    String primaryLabel = _activeSubtitleTrack.id == 'auto'
+        ? 'Auto'
+        : _ccTrackLabel(_activeSubtitleTrack);
     for (final opt in options) {
       if (opt.track.id == _activeSubtitleTrack.id) {
-        return opt.label;
+        primaryLabel = opt.label;
+        break;
       }
     }
-    return _ccTrackLabel(_activeSubtitleTrack);
+    if (_secondarySubtitleId != null) {
+      for (final opt in options) {
+        if (opt.track.id == _secondarySubtitleId) {
+          return '$primaryLabel + ${opt.label}';
+        }
+      }
+    }
+    return primaryLabel;
+  }
+
+  Future<void> _loadDualSubtitleCues() async {
+    final secondaryId = _secondarySubtitleId;
+    if (secondaryId == null || !_isCcEnabled) {
+      if (mounted) {
+        setState(() {
+          _primaryCues = const [];
+          _secondaryCues = const [];
+        });
+      }
+      return;
+    }
+
+    final dio = ref.read(dioProvider);
+    final headers = _activeStream?.headers ?? const <String, String>{};
+    List<SubtitleCue> nextPrimary = const [];
+    List<SubtitleCue> nextSecondary = const [];
+
+    try {
+      nextSecondary = await SubtitleParser.loadFromSource(
+        secondaryId,
+        dio: dio,
+        headers: headers,
+      );
+    } catch (_) {
+      nextSecondary = const [];
+    }
+
+    final primaryId = _activeSubtitleTrack.id;
+    if (primaryId != 'no' &&
+        primaryId != 'auto' &&
+        (primaryId.startsWith('http://') ||
+            primaryId.startsWith('https://') ||
+            primaryId.startsWith('/') ||
+            primaryId.startsWith('file://'))) {
+      try {
+        nextPrimary = await SubtitleParser.loadFromSource(
+          primaryId,
+          dio: dio,
+          headers: headers,
+        );
+      } catch (_) {
+        nextPrimary = const [];
+      }
+    }
+
+    if (!mounted || _secondarySubtitleId != secondaryId) return;
+    setState(() {
+      _primaryCues = nextPrimary;
+      _secondaryCues = nextSecondary;
+    });
   }
 
   Future<void> _selectCcTrack(
@@ -844,16 +919,42 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     setState(() {
       _selectedSubtitleIndex = externalIndex;
       _activeSubtitleTrack = track;
-      if (track.id != 'no') {
+      if (track.id == 'no') {
+        _primaryCues = const [];
+      } else {
         _lastEnabledSubtitleTrack = track;
       }
     });
     _showHud(
-      track.id == 'no' ? 'CC: Off' : 'CC: ${hudLabel ?? _ccTrackLabel(track)}',
+      track.id == 'no'
+          ? 'CC: Off'
+          : 'CC: ${hudLabel ?? (track.id == 'auto' ? 'Auto' : _ccTrackLabel(track))}',
     );
     final player = _player;
-    if (player == null) return;
-    await player.setSubtitleTrack(track);
+    if (player != null) {
+      await player.setSubtitleTrack(track);
+    }
+    if (_secondarySubtitleId != null) {
+      await _loadDualSubtitleCues();
+    }
+  }
+
+  Future<void> _selectSecondaryCc(_CcTrackOption? option) async {
+    if (option == null) {
+      setState(() {
+        _secondarySubtitleId = null;
+        _primaryCues = const [];
+        _secondaryCues = const [];
+      });
+      _showHud('Song ngữ: Tắt');
+      return;
+    }
+
+    setState(() {
+      _secondarySubtitleId = option.track.id;
+    });
+    _showHud('Song ngữ: ${option.label}');
+    await _loadDualSubtitleCues();
   }
 
   Future<void> _toggleCc() async {
@@ -963,6 +1064,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Future<void> _showSubtitleSelector() async {
     _osdTimer?.cancel();
     final options = _availableCcTracks();
+    final dualOptions = options.where((o) => !o.isEmbedded).toList();
     final action = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
@@ -1005,21 +1107,68 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                       ],
                     ),
                   ),
-                const Divider(),
                 SimpleDialogOption(
-                  key: const Key('cc-load-local-file'),
-                  onPressed: () =>
-                      Navigator.of(dialogContext).pop('pick_file'),
-                  child: const Row(
+                  key: const Key('cc-option-auto'),
+                  onPressed: () => Navigator.of(dialogContext).pop('auto'),
+                  child: Row(
                     children: [
-                      Icon(Icons.folder_open, size: 18),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Text('Load local subtitle (.srt, .vtt, .ass)'),
+                      Icon(
+                        _activeSubtitleTrack.id == 'auto'
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        size: 18,
                       ),
+                      const SizedBox(width: 12),
+                      const Text('CC Auto'),
                     ],
                   ),
                 ),
+                if (dualOptions.length >= 2) ...[
+                  const Divider(),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(24, 6, 24, 4),
+                    child: Text(
+                      'Song ngữ (Phụ đề 2)',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  SimpleDialogOption(
+                    key: const Key('cc-dual-off'),
+                    onPressed: () =>
+                        Navigator.of(dialogContext).pop('dual:off'),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _secondarySubtitleId == null
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 12),
+                        const Text('Tắt (1 ngôn ngữ)'),
+                      ],
+                    ),
+                  ),
+                  for (var i = 0; i < dualOptions.length; i++)
+                    SimpleDialogOption(
+                      key: Key('cc-dual-$i'),
+                      onPressed: () =>
+                          Navigator.of(dialogContext).pop('dual:$i'),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _secondarySubtitleId == dualOptions[i].track.id
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_unchecked,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(child: Text(dualOptions[i].label)),
+                        ],
+                      ),
+                    ),
+                ],
+                const Divider(),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
                   child: Row(
@@ -1054,8 +1203,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
     if (action == 'off') {
       await _selectCcTrack(mk.SubtitleTrack.no());
-    } else if (action == 'pick_file') {
-      await _pickLocalSubtitleFile();
+    } else if (action == 'auto') {
+      await _selectCcTrack(mk.SubtitleTrack.auto(), hudLabel: 'Auto');
+    } else if (action == 'dual:off') {
+      await _selectSecondaryCc(null);
+    } else if (action != null && action.startsWith('dual:')) {
+      final idx = int.tryParse(action.substring('dual:'.length));
+      if (idx != null && idx >= 0 && idx < dualOptions.length) {
+        await _selectSecondaryCc(dualOptions[idx]);
+      }
     } else if (action != null && action.startsWith('track:')) {
       final idx = int.tryParse(action.substring('track:'.length));
       if (idx != null && idx >= 0 && idx < options.length) {
@@ -1423,6 +1579,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     ),
                     if (_isBuffering || _isSwitchingEpisode)
                       const Center(child: CircularProgressIndicator()),
+                    if (_isDualCcActive) _buildDualSubtitleOverlay(),
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 250),
                       switchInCurve: Curves.easeOut,
@@ -1454,6 +1611,67 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     );
   }
 
+  Widget _buildDualSubtitleOverlay() {
+    final primaryText = _primaryCues.isNotEmpty
+        ? SubtitleParser.findTextAt(_primaryCues, _position)
+        : null;
+    final secondaryText = SubtitleParser.findTextAt(_secondaryCues, _position);
+    if ((primaryText == null || primaryText.isEmpty) &&
+        (secondaryText == null || secondaryText.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+
+    final baseFontSize = (_ccFontSize * 0.65).clamp(14.0, 32.0);
+    return Positioned(
+      left: 24,
+      right: 24,
+      bottom: _osdVisible ? 124 : 24,
+      child: IgnorePointer(
+        child: Center(
+          child: Container(
+            key: const Key('player-dual-cc-overlay'),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xB8000000),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (primaryText != null && primaryText.isNotEmpty)
+                  Text(
+                    primaryText,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: baseFontSize,
+                      height: 1.35,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                if (primaryText != null &&
+                    primaryText.isNotEmpty &&
+                    secondaryText != null &&
+                    secondaryText.isNotEmpty)
+                  const SizedBox(height: 4),
+                if (secondaryText != null && secondaryText.isNotEmpty)
+                  Text(
+                    secondaryText,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: const Color(0xFFFFE082),
+                      fontSize: (baseFontSize * 0.92).clamp(13.0, 28.0),
+                      height: 1.35,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildVideoSurface() {
     Widget surface;
     if (_videoController != null) {
@@ -1464,14 +1682,20 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             ? BoxFit.fill
             : _aspectPreset.fit,
         subtitleViewConfiguration: mkv.SubtitleViewConfiguration(
-          visible: _isCcEnabled,
+          visible: _isCcEnabled && !(_isDualCcActive && _primaryCues.isNotEmpty),
           style: TextStyle(
             height: 1.4,
             fontSize: _ccFontSize,
             color: Colors.white,
             backgroundColor: const Color(0xAA000000),
           ),
-          padding: EdgeInsets.fromLTRB(16, 0, 16, _osdVisible ? 120 : 24),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            0,
+            16,
+            (_osdVisible ? 120 : 24) +
+                (_isDualCcActive && _primaryCues.isEmpty ? 48 : 0),
+          ),
         ),
       );
       surface = _aspectPreset == _VideoAspectPreset.ratio16x9
@@ -1779,15 +2003,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                         ),
                       ),
                     IconButton(
-                      key: const Key('player-cc-toggle-button'),
-                      tooltip: 'Toggle CC (C)',
+                      key: const Key('player-cc-import-button'),
+                      tooltip: 'Import subtitle (.srt, .vtt, .ass)',
                       color: Colors.white,
-                      onPressed: () => unawaited(_toggleCc()),
-                      icon: Icon(
-                        _isCcEnabled
-                            ? Icons.closed_caption
-                            : Icons.closed_caption_off,
-                      ),
+                      onPressed: () => unawaited(_pickLocalSubtitleFile()),
+                      icon: const Icon(Icons.upload_file),
                     ),
                     IconButton(
                       key: const Key('player-fullscreen-button'),
