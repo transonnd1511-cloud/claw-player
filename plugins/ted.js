@@ -222,17 +222,55 @@ async function getStream(episodeId) {
   if (!video.hlsUrl) {
     throw new Error('No HLS stream available for TED talk: ' + episodeId);
   }
+  const hlsUrl = String(video.hlsUrl);
+  const headers = {
+    'User-Agent':
+      (Claw.config && Claw.config.userAgent) ||
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36',
+  };
+
+  const subtitles = [];
+  try {
+    const m3u8Res = await Claw.http.get(hlsUrl, headers);
+    if (m3u8Res.status >= 200 && m3u8Res.status < 300 && m3u8Res.body) {
+      const originMatch = hlsUrl.match(/^(https?:\/\/[^/]+)/i);
+      const origin = originMatch ? originMatch[1] : 'https://hls.ted.com';
+      const lines = m3u8Res.body.split('\n');
+      const seenLangs = {};
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line.includes('TYPE=SUBTITLES')) continue;
+        const langMatch = line.match(/LANGUAGE="([^"]+)"/i);
+        const nameMatch = line.match(/NAME="([^"]+)"/i);
+        const uriMatch = line.match(/URI="([^"]+)"/i);
+        if (!langMatch || !uriMatch) continue;
+        const lang = langMatch[1];
+        if (lang !== 'en' && lang !== 'vi') continue;
+        if (seenLangs[lang]) continue;
+        seenLangs[lang] = true;
+        const rawUri = uriMatch[1];
+        const subUrl = rawUri.startsWith('http')
+          ? rawUri
+          : origin + (rawUri.startsWith('/') ? rawUri : '/' + rawUri);
+        subtitles.push({
+          url: subUrl,
+          label: nameMatch ? nameMatch[1] : lang.toUpperCase(),
+          lang,
+        });
+      }
+      subtitles.sort((a, b) => (a.lang === 'en' ? -1 : b.lang === 'en' ? 1 : 0));
+    }
+  } catch (_) {
+    // Fallback to embedded HLS subtitles if master playlist fetch fails.
+  }
+
   return {
     streams: [
       {
-        url: String(video.hlsUrl),
+        url: hlsUrl,
         quality: 'HLS (Auto)',
-        headers: {
-          'User-Agent':
-            (Claw.config && Claw.config.userAgent) ||
-            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36',
-        },
-        subtitles: [],
+        headers,
+        subtitles,
       },
     ],
   };
