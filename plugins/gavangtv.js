@@ -1,7 +1,7 @@
 /**
  * GaVang TV Football Live Plugin for Claw Media
- * Match list: SSR HTML from baseUrl (data-match-uuid)
- * Match metadata & streams: https://seo.alpro-api-service.com
+ * Match list & metadata: https://seo.alpro-api-service.com/v1/match-list
+ * Match streams: https://seo.alpro-api-service.com/v2/match-streams
  * HLS playback: https://playback.livetl005.com/live/{streamId}.m3u8
  */
 
@@ -21,39 +21,26 @@ function getConfig() {
   };
 }
 
-async function fetchText(url, extraHeaders = {}) {
+async function fetchJson(url) {
   const { baseUrl, userAgent } = getConfig();
   const res = await Claw.http.get(url, {
-    Accept: 'text/html,application/json,*/*',
+    Accept: 'application/json, */*',
     'User-Agent': userAgent,
     Origin: baseUrl,
     Referer: `${baseUrl}/`,
-    ...extraHeaders,
   });
   if (res.status < 200 || res.status >= 300) {
     throw new Error(`HTTP ${res.status} when requesting ${url}`);
   }
-  return typeof res.body === 'string' ? res.body : JSON.stringify(res.body);
+  return typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
 }
 
-async function fetchJson(url) {
-  const body = await fetchText(url, { Accept: 'application/json' });
-  return JSON.parse(body);
-}
-
-function extractMatchUuids(html) {
-  const uuids = [];
-  const seen = Object.create(null);
-  const regex = /data-match-uuid=["']([a-zA-Z0-9_-]+)["']/gi;
-  let m;
-  while ((m = regex.exec(html)) !== null) {
-    const id = m[1].trim();
-    if (id && !seen[id]) {
-      seen[id] = true;
-      uuids.push(id);
-    }
-  }
-  return uuids;
+function todayIsoDate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 function formatKickoff(unixSeconds) {
@@ -77,10 +64,12 @@ function isLiveStatus(status, statusName) {
 function mapMatchItem(detail) {
   const home = detail.home_team || {};
   const away = detail.away_team || {};
+  const comp = detail.competition || {};
   const homeName = String(home.name || 'Home');
   const awayName = String(away.name || 'Away');
-  const live = isLiveStatus(detail.status, detail.status_name);
-  const finished = Boolean(detail.finished) || Number(detail.status) === 8;
+  const statusCode = detail.status_id != null ? detail.status_id : detail.status;
+  const live = isLiveStatus(statusCode, detail.status_name);
+  const finished = Boolean(detail.finished) || Number(statusCode) === 8;
 
   const hScore = Array.isArray(detail.home_scores) ? detail.home_scores[0] : 0;
   const aScore = Array.isArray(detail.away_scores) ? detail.away_scores[0] : 0;
@@ -90,17 +79,19 @@ function mapMatchItem(detail) {
     : finished
       ? 'FT'
       : 'Sắp đá';
+  const compName = comp.name ? String(comp.name) : '';
 
   return {
     id: String(detail.uuid),
     title: `${homeName} vs ${awayName}`,
-    posterUrl: home.logo || away.logo || null,
-    subtitle: [statusLabel, scoreText].filter(Boolean).join(' • '),
+    posterUrl: home.logo || away.logo || comp.logo || null,
+    subtitle: [statusLabel, scoreText, compName].filter(Boolean).join(' • '),
     type: 'movie',
     badge: live ? 'LIVE' : (detail.status_name ? String(detail.status_name) : 'FOOTBALL'),
     _isLive: live,
     _isFinished: finished,
     _matchTime: Number(detail.match_time || 0),
+    _sort: Number(comp.sort || 999),
   };
 }
 
@@ -115,23 +106,28 @@ function stripInternal(item) {
   };
 }
 
-async function loadMatches(limit = 30) {
-  const { baseUrl, apiBase } = getConfig();
-  const html = await fetchText(`${baseUrl}/`);
-  const uuids = extractMatchUuids(html).slice(0, limit);
-  if (uuids.length === 0) {
-    return [];
-  }
-
-  const settled = await Promise.allSettled(
-    uuids.map((uuid) =>
-      fetchJson(`${apiBase}/v1/match-details?uuid=${encodeURIComponent(uuid)}&lang=en`)
-    )
+async function loadMatches() {
+  const { apiBase } = getConfig();
+  const dateStr = todayIsoDate();
+  const raw = await fetchJson(
+    `${apiBase}/v1/match-list?date=${encodeURIComponent(dateStr)}&sport_id=1`
   );
+  const list = Array.isArray(raw)
+    ? raw
+    : (raw && Array.isArray(raw.data) ? raw.data : []);
 
-  return settled
-    .filter((r) => r.status === 'fulfilled' && r.value && r.value.uuid)
-    .map((r) => mapMatchItem(r.value));
+  const mapped = list
+    .filter((m) => m && m.uuid && m.home_team && m.away_team)
+    .map(mapMatchItem);
+
+  mapped.sort((a, b) => {
+    if (a._isLive !== b._isLive) return a._isLive ? -1 : 1;
+    if (a._isFinished !== b._isFinished) return a._isFinished ? 1 : -1;
+    if (a._sort !== b._sort) return a._sort - b._sort;
+    return a._matchTime - b._matchTime;
+  });
+
+  return mapped;
 }
 
 async function getCategories() {
@@ -144,7 +140,7 @@ async function getCategories() {
 
 async function getHomeSections() {
   Claw.log('info', 'GaVangTV getHomeSections');
-  const matches = await loadMatches(28);
+  const matches = await loadMatches();
   const live = matches.filter((m) => m._isLive).map(stripInternal);
   const upcoming = matches.filter((m) => !m._isLive && !m._isFinished).map(stripInternal);
   const all = matches.map(stripInternal);
@@ -161,7 +157,7 @@ async function getHomeSections() {
   } else if (all.length > 0) {
     sections.push({
       id: 'featured-matches',
-      title: 'Trận Đấu Nổi Bật',
+      title: 'Trận Đấu Hôm Nay',
       categoryId: 'all',
       layout: 'hero',
       items: all.slice(0, 8),
@@ -174,7 +170,7 @@ async function getHomeSections() {
       title: 'Sắp Diễn Ra',
       categoryId: 'upcoming',
       layout: 'horizontal',
-      items: upcoming.slice(0, 16),
+      items: upcoming.slice(0, 20),
     });
   }
 
@@ -182,10 +178,9 @@ async function getHomeSections() {
 }
 
 async function getHome(page = 1, categoryId = null) {
-  if (Number(page) > 1) {
-    return { items: [], hasNextPage: false };
-  }
-  const matches = await loadMatches(36);
+  const pageNum = Math.max(1, Number(page) || 1);
+  const pageSize = 24;
+  const matches = await loadMatches();
   const cat = String(categoryId || 'all').trim();
   let filtered = matches;
   if (cat === 'live') {
@@ -193,27 +188,37 @@ async function getHome(page = 1, categoryId = null) {
   } else if (cat === 'upcoming') {
     filtered = matches.filter((m) => !m._isLive && !m._isFinished);
   }
+  const start = (pageNum - 1) * pageSize;
+  const slice = filtered.slice(start, start + pageSize).map(stripInternal);
   return {
-    items: filtered.map(stripInternal),
-    hasNextPage: false,
+    items: slice,
+    hasNextPage: start + pageSize < filtered.length,
   };
 }
 
 async function search(query, page = 1) {
-  if (Number(page) > 1) {
-    return { items: [], hasNextPage: false };
-  }
+  const pageNum = Math.max(1, Number(page) || 1);
+  const pageSize = 24;
   const q = String(query || '').trim().toLowerCase();
   if (!q) {
     return { items: [], hasNextPage: false };
   }
-  const matches = await loadMatches(36);
+  const matches = await loadMatches();
+  const hits = matches.filter(
+    (m) =>
+      m.title.toLowerCase().includes(q) ||
+      (m.subtitle && m.subtitle.toLowerCase().includes(q))
+  );
+  const start = (pageNum - 1) * pageSize;
   return {
-    items: matches
-      .filter((m) => m.title.toLowerCase().includes(q))
-      .map(stripInternal),
-    hasNextPage: false,
+    items: hits.slice(start, start + pageSize).map(stripInternal),
+    hasNextPage: start + pageSize < hits.length,
   };
+}
+
+function ifNonEmpty(v) {
+  const s = v == null ? '' : String(v).trim();
+  return s.length > 0 ? s : null;
 }
 
 async function getDetail(id) {
@@ -255,11 +260,6 @@ async function getDetail(id) {
       : [],
     chapters: [],
   };
-}
-
-function ifNonEmpty(v) {
-  const s = v == null ? '' : String(v).trim();
-  return s.length > 0 ? s : null;
 }
 
 async function getStream(episodeId) {
