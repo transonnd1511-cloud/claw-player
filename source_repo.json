@@ -48,7 +48,7 @@
     {
       "id": "ted-talks-bilingual",
       "name": "TED Talks (Anh - Việt)",
-      "type": "movie",
+      "type": "bilingual",
       "version": "1.0.0",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/ted.js",
@@ -60,7 +60,7 @@
     {
       "id": "toomva-bilingual",
       "name": "Toomva (Học Tiếng Anh)",
-      "type": "movie",
+      "type": "bilingual",
       "version": "1.0.0",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/toomva.js",
