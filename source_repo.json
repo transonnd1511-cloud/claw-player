@@ -49,6 +49,20 @@
       }
     },
     {
+      "id": "truyenqq-comic",
+      "name": "TruyenQQ",
+      "type": "comic",
+      "version": "1.0.0",
+      "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/truyenqq.png",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/truyenqq.js",
+      "config": {
+        "baseUrl": "https://truyenqqko.com",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "referer": "https://truyenqqko.com/"
+      }
+    },
+    {
       "id": "all-in-one-iptv",
       "name": "All-In-One IPTV",
       "type": "iptv",
