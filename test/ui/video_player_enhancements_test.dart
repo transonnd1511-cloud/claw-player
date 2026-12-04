@@ -738,4 +738,41 @@ Second line
       );
     },
   );
+
+  testWidgets(
+    'embed StreamSource parses type=embed and renders EmbedWebViewPlayer without opening media_kit',
+    (tester) async {
+      final parsed = StreamSource.fromJson(const {
+        'url': 'https://embed.example.com/e/123',
+        'quality': 'Vietsub #1',
+        'type': 'embed',
+        'headers': {'Referer': 'https://phim.nguonc.com/'},
+      });
+      expect(parsed.isEmbed, isTrue);
+
+      final fakePlatform = _FakePlatformPlayer();
+      await tester.pumpWidget(
+        buildPlayer(
+          fakePlatform,
+          streams: [
+            parsed,
+            const StreamSource(
+              url: 'https://embed.example.com/e/456',
+              quality: 'Thuyết minh #1',
+              isEmbed: true,
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+
+      expect(fakePlatform.openedMedia, isEmpty);
+      expect(find.byKey(const Key('embed-server-button')), findsOneWidget);
+      expect(find.text('Vietsub #1'), findsOneWidget);
+      expect(
+        find.byKey(const Key('embed-webview-unsupported')),
+        findsOneWidget,
+      );
+    },
+  );
 }

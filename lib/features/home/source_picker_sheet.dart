@@ -7,21 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-const Map<PluginType, String> _pluginTypeLabels = {
-  PluginType.movie: 'Movie',
-  PluginType.comic: 'Comic',
-  PluginType.novel: 'Novel',
-  PluginType.iptv: 'IPTV',
-  PluginType.bilingual: 'Song ngữ',
-};
-
-PluginType _parsePluginType(String raw) {
-  return PluginType.values.firstWhere(
-    (value) => value.name == raw,
-    orElse: () => PluginType.movie,
-  );
-}
-
 /// Opens a grouped quick-picker (centered [Dialog] on TV, modal bottom sheet on
 /// mobile/desktop) allowing the user to switch the active source or jump to
 /// the Sources management screen.
@@ -32,12 +17,9 @@ Future<void> showSourcePickerSheet({
   required PluginsCacheData activePlugin,
   VoidCallback? onManageSources,
 }) async {
-  final grouped = <PluginType, List<PluginsCacheData>>{
-    for (final type in PluginType.values) type: [],
-  };
-  for (final plugin in plugins) {
-    grouped[_parsePluginType(plugin.type)]!.add(plugin);
-  }
+  final catalog = ref.read(sourceGroupCatalogProvider);
+  final groups = catalog.resolveGroupsForPlugins(plugins);
+  final grouped = catalog.groupPlugins(plugins);
 
   final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
 
@@ -51,6 +33,7 @@ Future<void> showSourcePickerSheet({
                 maxHeight: 560,
               ),
               child: _SourcePickerContent(
+                groups: groups,
                 grouped: grouped,
                 activePlugin: activePlugin,
                 autofocusActive: true,
@@ -62,6 +45,7 @@ Future<void> showSourcePickerSheet({
           context: context,
           builder: (sheetContext) => SafeArea(
             child: _SourcePickerContent(
+              groups: groups,
               grouped: grouped,
               activePlugin: activePlugin,
               autofocusActive: false,
@@ -85,12 +69,14 @@ Future<void> showSourcePickerSheet({
 
 class _SourcePickerContent extends StatelessWidget {
   const _SourcePickerContent({
+    required this.groups,
     required this.grouped,
     required this.activePlugin,
     required this.autofocusActive,
   });
 
-  final Map<PluginType, List<PluginsCacheData>> grouped;
+  final List<SourceGroup> groups;
+  final Map<String, List<PluginsCacheData>> grouped;
   final PluginsCacheData activePlugin;
   final bool autofocusActive;
 
@@ -125,19 +111,19 @@ class _SourcePickerContent extends StatelessWidget {
           child: ListView(
             shrinkWrap: true,
             children: [
-              for (final type in PluginType.values)
-                if (grouped[type]!.isNotEmpty) ...[
+              for (final group in groups)
+                if ((grouped[group.id] ?? const []).isNotEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                     child: Text(
-                      _pluginTypeLabels[type]!,
+                      group.name,
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: theme.colorScheme.primary,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                  for (final plugin in grouped[type]!)
+                  for (final plugin in grouped[group.id]!)
                     ListTile(
                       autofocus: autofocusActive &&
                           plugin.pluginId == activePlugin.pluginId,

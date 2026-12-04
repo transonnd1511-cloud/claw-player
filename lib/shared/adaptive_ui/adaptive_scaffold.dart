@@ -88,20 +88,7 @@ class AdaptiveScaffold extends StatelessWidget {
     if (mode == DeviceLayoutMode.mobile) {
       return Scaffold(
         appBar: appBar,
-        body: versionLabel == null
-            ? body
-            : Stack(
-                children: [
-                  body,
-                  Positioned(
-                    left: 10,
-                    bottom: 4,
-                    child: IgnorePointer(
-                      child: _buildVersionBadge(context),
-                    ),
-                  ),
-                ],
-              ),
+        body: body,
         floatingActionButton: floatingActionButton,
         bottomNavigationBar: NavigationBar(
           selectedIndex: selectedIndex,

@@ -36,6 +36,13 @@
       "format": "uri",
       "description": "Optional canonical URL where this source_repo.json is hosted."
     },
+    "groups": {
+      "type": "array",
+      "description": "Optional display group definitions for organizing sources in the UI.",
+      "items": {
+        "$ref": "#/$defs/SourceGroup"
+      }
+    },
     "plugins": {
       "type": "array",
       "description": "List of media plugins provided by this repository.",
@@ -45,6 +52,26 @@
     }
   },
   "$defs": {
+    "SourceGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Unique group identifier referenced by PluginManifest.group."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable group label displayed in the UI."
+        }
+      }
+    },
     "PluginManifest": {
       "type": "object",
       "additionalProperties": false,
@@ -75,7 +102,12 @@
             "iptv",
             "bilingual"
           ],
-          "description": "Media category handled by this plugin."
+          "description": "Core media category/player engine handled by this plugin."
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional display group ID (defaults to type when omitted)."
         },
         "version": {
           "type": "string",

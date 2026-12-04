@@ -785,6 +785,40 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'displays subtle app version badge in top-right AppBar actions on HomeScreen',
+    (tester) async {
+      final localDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(localDb.close);
+      final repo = _FakeHomePluginRepository()
+        ..customItems = const [MediaItem(id: 'm1', title: 'Movie One')];
+
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(localDb),
+            pluginRepositoryProvider.overrideWithValue(repo),
+            enabledPluginsProvider.overrideWith((ref, _) async => [moviePlugin]),
+            appVersionProvider.overrideWith((ref) async => '1.0.3'),
+          ],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final badgeFinder = find.byKey(const Key('home-version-badge'));
+      expect(badgeFinder, findsOneWidget);
+      expect(find.text('v1.0.3'), findsOneWidget);
+
+      final badgeTopRight = tester.getTopRight(badgeFinder);
+      expect(badgeTopRight.dx, greaterThan(300));
+      expect(badgeTopRight.dy, lessThan(60));
+    },
+  );
 }
 
 class _FakeAppUpdater extends AppUpdater {

@@ -51,14 +51,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   String? _selectedCategoryId;
   bool _updateBannerDismissed = false;
 
-  static const _typeLabels = <PluginType, String>{
-    PluginType.movie: 'Movie',
-    PluginType.comic: 'Comic',
-    PluginType.novel: 'Novel',
-    PluginType.iptv: 'IPTV',
-    PluginType.bilingual: 'Song ngữ',
-  };
-
   @override
   void initState() {
     super.initState();
@@ -86,10 +78,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       }
     }
     return PluginType.movie;
-  }
-
-  String _typeLabelFor(String rawType) {
-    return _typeLabels[_parsePluginType(rawType)] ?? rawType.toUpperCase();
   }
 
   String _pluginFingerprint(PluginsCacheData plugin) {
@@ -496,6 +484,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
     final showAppBarSourceSwitcher =
         activePlugin != null && !AdaptiveScaffoldScope.hasRailSwitcher(context);
+    final groupCatalog = ref.watch(sourceGroupCatalogProvider);
+    final appVersion =
+        ref.watch(appVersionProvider).valueOrNull ?? fallbackAppVersion;
 
     return Scaffold(
       appBar: AppBar(
@@ -505,13 +496,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ? _ActiveSourceHeader(
                 pillKey: const Key('home-active-source-header'),
                 plugin: activePlugin,
-                typeLabel: _typeLabelFor(activePlugin.type),
+                typeLabel: groupCatalog.labelForGroup(
+                  groupCatalog.groupIdFor(activePlugin),
+                ),
                 onTap: () => _openSourceSelector(
                   allPlugins.isEmpty ? [activePlugin] : allPlugins,
                   activePlugin,
                 ),
               )
             : const Text('Claw Media'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: Text(
+                'v$appVersion',
+                key: const Key('home-version-badge'),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      letterSpacing: 0.2,
+                      color: Theme.of(context)
+                          .colorScheme
+                          .onSurfaceVariant
+                          .withValues(alpha: 0.55),
+                    ),
+              ),
+            ),
+          ),
+        ],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

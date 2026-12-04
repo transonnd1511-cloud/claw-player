@@ -355,6 +355,7 @@ class StreamSource {
   const StreamSource({
     required this.url,
     this.quality,
+    this.isEmbed = false,
     this.headers = const {},
     this.subtitles = const [],
   });
@@ -363,9 +364,14 @@ class StreamSource {
       _fromJson(json, '');
 
   static StreamSource _fromJson(Map<String, dynamic> json, String prefix) {
+    final typeRaw = optionalString(json, 'type', prefix: prefix);
+    final isEmbed = typeRaw == 'embed' ||
+        json['isEmbed'] == true ||
+        json['embed'] == true;
     return StreamSource(
       url: requireString(json, 'url', prefix: prefix, nonEmpty: true),
       quality: optionalString(json, 'quality', prefix: prefix),
+      isEmbed: isEmbed,
       headers: optionalStringMap(json, 'headers', prefix: prefix),
       subtitles: parseModelList(
         json,
@@ -379,12 +385,14 @@ class StreamSource {
 
   final String url;
   final String? quality;
+  final bool isEmbed;
   final Map<String, String> headers;
   final List<SubtitleTrack> subtitles;
 
   Map<String, dynamic> toJson() => {
         'url': url,
         if (quality != null) 'quality': quality,
+        if (isEmbed) 'type': 'embed',
         'headers': headers,
         'subtitles': subtitles.map((sub) => sub.toJson()).toList(),
       };

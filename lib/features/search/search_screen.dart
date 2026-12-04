@@ -1,4 +1,5 @@
 import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/repo_manager/source_group_catalog.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
@@ -41,7 +42,7 @@ class SearchScreen extends ConsumerStatefulWidget {
 class _SearchScreenState extends ConsumerState<SearchScreen> {
   final TextEditingController _queryController = TextEditingController();
 
-  PluginType? _selectedType;
+  String? _selectedGroupId;
   String? _selectedPluginId; // null = search across all enabled plugins
 
   bool _isSearching = false;
@@ -58,11 +59,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     super.dispose();
   }
 
-  List<PluginsCacheData> _filterByType(List<PluginsCacheData> plugins) {
-    if (_selectedType == null) {
+  List<PluginsCacheData> _filterByGroup(
+    List<PluginsCacheData> plugins,
+    SourceGroupCatalog catalog,
+  ) {
+    if (_selectedGroupId == null) {
       return plugins;
     }
-    return plugins.where((p) => p.type == _selectedType!.name).toList();
+    return plugins
+        .where((p) => catalog.groupIdFor(p) == _selectedGroupId)
+        .toList();
   }
 
   Future<void> _runSearch({bool loadMore = false}) async {
@@ -73,10 +79,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
     final allEnabled =
         ref.read(enabledPluginsProvider(null)).valueOrNull ?? const [];
-    final matchingByType = _filterByType(allEnabled);
+    final catalog = ref.read(sourceGroupCatalogProvider);
+    final matchingByGroup = _filterByGroup(allEnabled, catalog);
     final targets = _selectedPluginId == null
-        ? matchingByType
-        : matchingByType
+        ? matchingByGroup
+        : matchingByGroup
             .where((p) => p.pluginId == _selectedPluginId)
             .toList();
 
@@ -190,7 +197,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Widget build(BuildContext context) {
     final pluginsAsync = ref.watch(enabledPluginsProvider(null));
     final allPlugins = pluginsAsync.valueOrNull ?? const <PluginsCacheData>[];
-    final filteredPlugins = _filterByType(allPlugins);
+    final groupCatalog = ref.watch(sourceGroupCatalogProvider);
+    final groups = groupCatalog.resolveGroupsForPlugins(allPlugins);
+    final filteredPlugins = _filterByGroup(allPlugins, groupCatalog);
 
     final validSelectedPluginId = filteredPlugins.any(
       (p) => p.pluginId == _selectedPluginId,
@@ -251,18 +260,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   children: [
                     ChoiceChip(
                       label: const Text('All'),
-                      selected: _selectedType == null,
+                      selected: _selectedGroupId == null,
                       onSelected: (_) => setState(() {
-                        _selectedType = null;
+                        _selectedGroupId = null;
                         _selectedPluginId = null;
                       }),
                     ),
-                    for (final type in PluginType.values)
+                    for (final group in groups)
                       ChoiceChip(
-                        label: Text(_labelForType(type)),
-                        selected: _selectedType == type,
+                        label: Text(group.name),
+                        selected: _selectedGroupId == group.id,
                         onSelected: (_) => setState(() {
-                          _selectedType = type;
+                          _selectedGroupId = group.id;
                           _selectedPluginId = null;
                         }),
                       ),
@@ -471,20 +480,5 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       'bilingual' => Icons.translate,
       _ => Icons.extension_outlined,
     };
-  }
-
-  String _labelForType(PluginType type) {
-    switch (type) {
-      case PluginType.movie:
-        return 'Movie';
-      case PluginType.comic:
-        return 'Comic';
-      case PluginType.novel:
-        return 'Novel';
-      case PluginType.iptv:
-        return 'IPTV';
-      case PluginType.bilingual:
-        return 'Song ngữ';
-    }
   }
 }

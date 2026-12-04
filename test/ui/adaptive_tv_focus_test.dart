@@ -445,7 +445,7 @@ void main() {
       expect(decoration.boxShadow!.single.spreadRadius, 1);
     });
 
-    testWidgets('AdaptiveScaffold renders subtle version badge at bottom-left on mobile and desktop', (
+    testWidgets('AdaptiveScaffold renders subtle version badge in desktop rail only, not floating on mobile', (
       tester,
     ) async {
       const destinations = [
@@ -461,9 +461,11 @@ void main() {
         ),
       ];
 
-      // Mobile layout (400px)
-      await tester.binding.setSurfaceSize(const Size(400, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      // Mobile layout (400px): no floating version overlay
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
         MaterialApp(
           home: AdaptiveScaffold(
@@ -475,15 +477,10 @@ void main() {
           ),
         ),
       );
-      expect(find.byKey(const Key('app-version-badge')), findsOneWidget);
-      expect(find.text('v1.0.3'), findsOneWidget);
-      final mobileOffset = tester.getBottomLeft(
-        find.byKey(const Key('app-version-badge')),
-      );
-      expect(mobileOffset.dx, lessThan(40));
+      expect(find.byKey(const Key('app-version-badge')), findsNothing);
 
-      // Desktop layout (1200px)
-      await tester.binding.setSurfaceSize(const Size(1200, 800));
+      // Desktop layout (1200px): rendered at bottom of NavigationRail
+      tester.view.physicalSize = const Size(1200, 800);
       await tester.pumpWidget(
         MaterialApp(
           home: AdaptiveScaffold(

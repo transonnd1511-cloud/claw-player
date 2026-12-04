@@ -27,15 +27,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   bool _isAdding = false;
   final Set<String> _syncingUrls = <String>{};
   String? _errorMessage;
-  PluginType? _selectedTypeFilter;
-
-  static const Map<PluginType, String> _typeLabels = {
-    PluginType.movie: 'Movie',
-    PluginType.comic: 'Comic',
-    PluginType.novel: 'Novel',
-    PluginType.iptv: 'IPTV',
-    PluginType.bilingual: 'Song ngữ',
-  };
+  String? _selectedGroupFilter;
 
   @override
   void dispose() {
@@ -267,6 +259,10 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     required Map<String, String> repoNameByUrl,
   }) {
     final theme = Theme.of(context);
+    final groupCatalog = ref.watch(sourceGroupCatalogProvider);
+    final allPlugins = enabledPluginsAsync.valueOrNull ?? const <PluginsCacheData>[];
+    final groups = groupCatalog.resolveGroupsForPlugins(allPlugins);
+
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -278,16 +274,16 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
               children: [
                 ChoiceChip(
                   label: const Text('Tất cả'),
-                  selected: _selectedTypeFilter == null,
-                  onSelected: (_) => setState(() => _selectedTypeFilter = null),
+                  selected: _selectedGroupFilter == null,
+                  onSelected: (_) => setState(() => _selectedGroupFilter = null),
                 ),
-                for (final type in PluginType.values) ...[
+                for (final group in groups) ...[
                   const SizedBox(width: 8),
                   ChoiceChip(
-                    label: Text(_typeLabels[type]!),
-                    selected: _selectedTypeFilter == type,
+                    label: Text(group.name),
+                    selected: _selectedGroupFilter == group.id,
                     onSelected: (_) =>
-                        setState(() => _selectedTypeFilter = type),
+                        setState(() => _selectedGroupFilter = group.id),
                   ),
                 ],
               ],
@@ -338,17 +334,22 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                   );
                 }
 
-                final filtered = _selectedTypeFilter == null
+                final filtered = _selectedGroupFilter == null
                     ? plugins
                     : [
                         for (final plugin in plugins)
-                          if (plugin.type == _selectedTypeFilter!.name) plugin,
+                          if (groupCatalog.groupIdFor(plugin) ==
+                              _selectedGroupFilter)
+                            plugin,
                       ];
 
                 if (filtered.isEmpty) {
+                  final filterLabel = _selectedGroupFilter == null
+                      ? ''
+                      : groupCatalog.labelForGroup(_selectedGroupFilter!);
                   return Center(
                     child: Text(
-                      'Không có nguồn ${_typeLabels[_selectedTypeFilter!]} nào đang bật.',
+                      'Không có nguồn $filterLabel nào đang bật.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),

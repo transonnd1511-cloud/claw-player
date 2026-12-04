@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:claw_media/core/app_config/app_config_model.dart';
 import 'package:claw_media/core/app_config/app_config_service.dart';
+import 'package:claw_media/core/app_config/app_updater.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -309,6 +312,60 @@ void main() {
         configUrl: 'https://example.com/bad-schema.json',
       );
       expect(await badSchemaService.fetchIfConfigured(), isNull);
+    });
+  });
+
+  group('AppUpdater.downloadAndInstall', () {
+    test('reuses cached APK without re-downloading after permission_required', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final tempDir = await Directory.systemTemp.createTemp('claw_updater_test_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      var downloadCount = 0;
+      final dio = Dio();
+      dio.httpClientAdapter = _MockHttpClientAdapter((_) async {
+        downloadCount++;
+        return ResponseBody.fromString('fake-apk-bytes', 200);
+      });
+
+      var installCount = 0;
+      const channel = MethodChannel('com.clawmedia.claw_media/app_updater');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'installApk') {
+          installCount++;
+          return installCount == 1 ? 'permission_required' : 'started';
+        }
+        return null;
+      });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+
+      final updater = AppUpdater(
+        dio,
+        tempDirectoryProvider: () async => tempDir,
+      );
+
+      final first = await updater.downloadAndInstall(
+        'https://example.com/claw-media-v1.0.3.apk',
+        version: '1.0.3',
+      );
+      expect(first, AppUpdateInstallStatus.permissionRequired);
+      expect(downloadCount, 1);
+      expect(installCount, 1);
+
+      final second = await updater.downloadAndInstall(
+        'https://example.com/claw-media-v1.0.3.apk',
+        version: '1.0.3',
+      );
+      expect(second, AppUpdateInstallStatus.started);
+      expect(downloadCount, 1);
+      expect(installCount, 2);
     });
   });
 }

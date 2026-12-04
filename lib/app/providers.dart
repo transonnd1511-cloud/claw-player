@@ -6,6 +6,7 @@ import 'package:claw_media/core/app_config/app_updater.dart';
 import 'package:claw_media/core/plugin_engine/js_plugin_runtime.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/repo_manager_service.dart';
+import 'package:claw_media/core/repo_manager/source_group_catalog.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:dio/dio.dart';
@@ -89,6 +90,13 @@ final pluginRepositoryProvider = Provider<PluginRepository>((ref) {
 /// Lists all registered external source repositories ordered by name.
 final repositoriesListProvider = FutureProvider<List<Repository>>((ref) {
   return ref.watch(repoManagerProvider).listRepositories();
+});
+
+/// Resolves display group definitions and plugin->group mappings from enabled
+/// repositories, falling back cleanly to core [PluginType] labels.
+final sourceGroupCatalogProvider = Provider<SourceGroupCatalog>((ref) {
+  final repos = ref.watch(repositoriesListProvider).valueOrNull ?? const [];
+  return SourceGroupCatalog.fromRepositories(repos);
 });
 
 /// Lists enabled plugins across enabled repositories, optionally filtered by

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/features/player/embed_webview_player.dart';
 import 'package:claw_media/features/player/player_episodes_sheet.dart';
 import 'package:claw_media/features/player/subtitle_parser.dart';
 import 'package:claw_media/shared/models/media_models.dart';
@@ -480,6 +481,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       } else {
         final source = _activeStream;
         if (source == null) return;
+        if (source.isEmbed) {
+          _activeSubtitleTrack = mk.SubtitleTrack.no();
+          return;
+        }
         await player.open(mk.Media(source.url, httpHeaders: source.headers));
         if (resumeAt != null && resumeAt > Duration.zero) {
           await player.seek(resumeAt);
@@ -1545,7 +1550,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           autofocus: true,
           child: Scaffold(
             backgroundColor: Colors.black,
-            body: LayoutBuilder(
+            body: (!_isIptv && (_activeStream?.isEmbed ?? false))
+                ? _buildEmbedPlayerBody(context)
+                : LayoutBuilder(
               builder: (context, constraints) {
                 return Stack(
                   fit: StackFit.expand,
@@ -1668,6 +1675,81 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildEmbedPlayerBody(BuildContext context) {
+    final source = _activeStream!;
+    final episodeTitle = _currentEpisodeName;
+    final headerTitle = episodeTitle != null && episodeTitle.isNotEmpty
+        ? '${widget.title} • $episodeTitle'
+        : widget.title;
+
+    return SafeArea(
+      child: Column(
+        children: [
+          Container(
+            height: 48,
+            color: const Color(0xFF111111),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Quay lại',
+                  onPressed: () => unawaited(_handleBack()),
+                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+                ),
+                Expanded(
+                  child: Text(
+                    headerTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (_streams.length > 1)
+                  TextButton.icon(
+                    key: const Key('embed-server-button'),
+                    onPressed: _showQualitySelector,
+                    icon: const Icon(Icons.dns_outlined,
+                        size: 18, color: Colors.white70),
+                    label: Text(
+                      source.quality ?? 'Server ${_currentStreamIndex + 1}',
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ),
+                if (widget.episodes.length > 1)
+                  TextButton.icon(
+                    key: const Key('embed-episodes-button'),
+                    onPressed: _showEpisodesSheet,
+                    icon: const Icon(Icons.playlist_play,
+                        size: 20, color: Colors.white70),
+                    label: const Text(
+                      'Tập phim',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                EmbedWebViewPlayer(
+                  url: source.url,
+                  headers: source.headers,
+                ),
+                if (_isSwitchingEpisode)
+                  const Center(child: CircularProgressIndicator()),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -14,13 +14,18 @@ enum AppUpdateInstallStatus {
 
 /// Downloads an APK release asset and triggers the Android package installer.
 class AppUpdater {
-  AppUpdater(this._dio);
+  AppUpdater(
+    this._dio, {
+    Future<Directory> Function()? tempDirectoryProvider,
+  }) : _tempDirectoryProvider =
+           tempDirectoryProvider ?? getTemporaryDirectory;
 
   static const MethodChannel _channel = MethodChannel(
     'com.clawmedia.claw_media/app_updater',
   );
 
   final Dio _dio;
+  final Future<Directory> Function() _tempDirectoryProvider;
 
   Future<AppUpdateInstallStatus> downloadAndInstall(
     String url, {
@@ -31,34 +36,40 @@ class AppUpdater {
       return AppUpdateInstallStatus.unsupportedPlatform;
     }
 
-    final tempDir = await getTemporaryDirectory();
+    final tempDir = await _tempDirectoryProvider();
     final safeVersion = version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
     final apkPath = p.join(tempDir.path, 'claw-media-v$safeVersion.apk');
-    final tempPath = '$apkPath.part';
-
-    final tempFile = File(tempPath);
-    if (await tempFile.exists()) {
-      await tempFile.delete();
-    }
-
-    await _dio.download(
-      url,
-      tempPath,
-      onReceiveProgress: (received, total) {
-        if (onProgress == null) return;
-        if (total > 0) {
-          onProgress((received / total).clamp(0.0, 1.0));
-        } else {
-          onProgress(null);
-        }
-      },
-    );
-
     final targetFile = File(apkPath);
-    if (await targetFile.exists()) {
-      await targetFile.delete();
+
+    // Reuse already-completed APK for this version (e.g. after returning from
+    // the "Install unknown apps" permission screen).
+    if (!await targetFile.exists() || await targetFile.length() == 0) {
+      final tempPath = '$apkPath.part';
+      final tempFile = File(tempPath);
+      if (await tempFile.exists()) {
+        await tempFile.delete();
+      }
+
+      await _dio.download(
+        url,
+        tempPath,
+        onReceiveProgress: (received, total) {
+          if (onProgress == null) return;
+          if (total > 0) {
+            onProgress((received / total).clamp(0.0, 1.0));
+          } else {
+            onProgress(null);
+          }
+        },
+      );
+
+      if (await targetFile.exists()) {
+        await targetFile.delete();
+      }
+      await File(tempPath).rename(apkPath);
+    } else {
+      onProgress?.call(1.0);
     }
-    await File(tempPath).rename(apkPath);
 
     final result = await _channel.invokeMethod<String>(
       'installApk',
