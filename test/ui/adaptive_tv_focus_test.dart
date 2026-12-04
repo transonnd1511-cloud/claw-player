@@ -444,5 +444,62 @@ void main() {
       expect(decoration.boxShadow!.single.blurRadius, 12);
       expect(decoration.boxShadow!.single.spreadRadius, 1);
     });
+
+    testWidgets('AdaptiveScaffold renders subtle version badge at bottom-left on mobile and desktop', (
+      tester,
+    ) async {
+      const destinations = [
+        AdaptiveDestination(
+          label: 'Home',
+          icon: Icons.home_outlined,
+          selectedIcon: Icons.home,
+        ),
+        AdaptiveDestination(
+          label: 'Search',
+          icon: Icons.search_outlined,
+          selectedIcon: Icons.search,
+        ),
+      ];
+
+      // Mobile layout (400px)
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdaptiveScaffold(
+            selectedIndex: 0,
+            onDestinationSelected: (_) {},
+            destinations: destinations,
+            versionLabel: 'v1.0.3',
+            body: const Center(child: Text('Body')),
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('app-version-badge')), findsOneWidget);
+      expect(find.text('v1.0.3'), findsOneWidget);
+      final mobileOffset = tester.getBottomLeft(
+        find.byKey(const Key('app-version-badge')),
+      );
+      expect(mobileOffset.dx, lessThan(40));
+
+      // Desktop layout (1200px)
+      await tester.binding.setSurfaceSize(const Size(1200, 800));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdaptiveScaffold(
+            selectedIndex: 0,
+            onDestinationSelected: (_) {},
+            destinations: destinations,
+            versionLabel: 'v1.0.3',
+            body: const Center(child: Text('Body')),
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('app-version-badge')), findsOneWidget);
+      final desktopOffset = tester.getBottomLeft(
+        find.byKey(const Key('app-version-badge')),
+      );
+      expect(desktopOffset.dx, lessThan(80));
+    });
   });
 }

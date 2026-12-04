@@ -51,6 +51,7 @@ class AdaptiveScaffold extends StatelessWidget {
     this.appBar,
     this.isTvOverride,
     this.railTrailing,
+    this.versionLabel,
   });
 
   final int selectedIndex;
@@ -61,6 +62,21 @@ class AdaptiveScaffold extends StatelessWidget {
   final PreferredSizeWidget? appBar;
   final bool? isTvOverride;
   final Widget? railTrailing;
+  final String? versionLabel;
+
+  Widget _buildVersionBadge(BuildContext context) {
+    final theme = Theme.of(context);
+    return Text(
+      versionLabel!,
+      key: const Key('app-version-badge'),
+      style: theme.textTheme.labelSmall?.copyWith(
+        fontSize: 10,
+        fontWeight: FontWeight.w500,
+        letterSpacing: 0.2,
+        color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -72,7 +88,20 @@ class AdaptiveScaffold extends StatelessWidget {
     if (mode == DeviceLayoutMode.mobile) {
       return Scaffold(
         appBar: appBar,
-        body: body,
+        body: versionLabel == null
+            ? body
+            : Stack(
+                children: [
+                  body,
+                  Positioned(
+                    left: 10,
+                    bottom: 4,
+                    child: IgnorePointer(
+                      child: _buildVersionBadge(context),
+                    ),
+                  ),
+                ],
+              ),
         floatingActionButton: floatingActionButton,
         bottomNavigationBar: NavigationBar(
           selectedIndex: selectedIndex,
@@ -114,13 +143,22 @@ class AdaptiveScaffold extends StatelessWidget {
                   ),
                 ),
               ),
-              trailing: railTrailing != null
+              trailing: (railTrailing != null || versionLabel != null)
                   ? Expanded(
                       child: Align(
                         alignment: Alignment.bottomCenter,
                         child: Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: railTrailing!,
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ?railTrailing,
+                              if (railTrailing != null && versionLabel != null)
+                                const SizedBox(height: 6),
+                              if (versionLabel != null)
+                                _buildVersionBadge(context),
+                            ],
+                          ),
                         ),
                       ),
                     )

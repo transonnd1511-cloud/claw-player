@@ -197,6 +197,23 @@ final favoritesListProvider = FutureProvider<List<FavoriteEntry>>((ref) {
   return ref.watch(appDatabaseProvider).getFavorites();
 });
 
+const String fallbackAppVersion = '1.0.3';
+
+/// Resolves the running app semantic version (`X.Y.Z`), falling back to
+/// [fallbackAppVersion] in headless/test environments.
+final appVersionProvider = FutureProvider<String>((ref) async {
+  var currentVersion = fallbackAppVersion;
+  try {
+    final packageInfo = await PackageInfo.fromPlatform();
+    if (packageInfo.version.trim().isNotEmpty) {
+      currentVersion = packageInfo.version;
+    }
+  } catch (_) {
+    // Fallback to default version in headless/test environments.
+  }
+  return currentVersion;
+});
+
 /// Checks remote app configuration on startup and returns [AppUpdateInfo] if a
 /// strictly newer semantic version is available.
 final appUpdateCheckProvider = FutureProvider<AppUpdateInfo?>((ref) async {
@@ -207,16 +224,7 @@ final appUpdateCheckProvider = FutureProvider<AppUpdateInfo?>((ref) async {
     return null;
   }
 
-  var currentVersion = '1.0.3';
-  try {
-    final packageInfo = await PackageInfo.fromPlatform();
-    if (packageInfo.version.trim().isNotEmpty) {
-      currentVersion = packageInfo.version;
-    }
-  } catch (_) {
-    // Fallback to default version in headless/test environments.
-  }
-
+  final currentVersion = await ref.watch(appVersionProvider.future);
   if (!service.isNewerVersion(update.latestVersion, currentVersion)) {
     return null;
   }

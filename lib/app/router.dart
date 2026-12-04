@@ -243,6 +243,9 @@ class _AppShell extends ConsumerWidget {
       );
     }
 
+    final appVersion =
+        ref.watch(appVersionProvider).valueOrNull ?? fallbackAppVersion;
+
     return AdaptiveScaffold(
       selectedIndex: navigationShell.currentIndex,
       onDestinationSelected: (index) {
@@ -254,6 +257,7 @@ class _AppShell extends ConsumerWidget {
       destinations: appDestinations,
       isTvOverride: tvOverride ? true : null,
       railTrailing: railSourceSwitcher,
+      versionLabel: 'v$appVersion',
       body: navigationShell,
     );
   }
