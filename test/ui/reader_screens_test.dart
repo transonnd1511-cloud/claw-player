@@ -437,5 +437,98 @@ void main() {
       expect(find.byType(MediaReaderDetailScreen), findsOneWidget);
       expect(find.text('Routed Comic'), findsWidgets);
     });
+
+    testWidgets(
+      'MediaReaderDetailScreen chunks long chapters, auto-selects history range, and filters via search',
+      (tester) async {
+        final chapters = [
+          for (var i = 1; i <= 120; i++)
+            Chapter(id: 'ch-$i', name: 'Chapter $i'),
+        ];
+        await db.upsertHistory(
+          pluginId: 'comic-plugin',
+          itemId: 'long-comic',
+          type: 'comic',
+          title: 'Long Comic',
+          lastEpisodeOrChapterId: 'ch-75',
+          lastEpisodeOrChapterName: 'Chapter 75',
+          positionSeconds: 4,
+        );
+        fakeRepo.onGetDetail = (_, _) async => MediaDetail(
+              id: 'long-comic',
+              title: 'Long Comic',
+              chapters: chapters,
+            );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              pluginRepositoryProvider.overrideWithValue(fakeRepo),
+            ],
+            child: const MaterialApp(
+              home: MediaReaderDetailScreen(
+                pluginId: 'comic-plugin',
+                itemId: 'long-comic',
+                mediaType: 'comic',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final range1 = tester.widget<ChoiceChip>(
+          find.byKey(const Key('reader-chapter-range-1')),
+        );
+        expect(range1.selected, isTrue);
+
+        await tester.enterText(
+          find.byKey(const Key('reader-chapter-search')),
+          '115',
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Chapter 115'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'ComicReaderScreen restores initialPageIndex when opening in paged mode',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              pluginRepositoryProvider.overrideWithValue(fakeRepo),
+            ],
+            child: const MaterialApp(
+              home: ComicReaderScreen(
+                pluginId: 'comic-plugin',
+                itemId: 'long-comic',
+                itemTitle: 'Long Comic',
+                chapters: [Chapter(id: 'ch-1', name: 'Chapter 1')],
+                initialChapterIndex: 0,
+                initialPageIndex: 2,
+                initialContent: ChapterContent(
+                  type: 'comic',
+                  images: [
+                    ComicImage(url: 'https://img.example.com/1.jpg'),
+                    ComicImage(url: 'https://img.example.com/2.jpg'),
+                    ComicImage(url: 'https://img.example.com/3.jpg'),
+                    ComicImage(url: 'https://img.example.com/4.jpg'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.byKey(const Key('comic-mode-toggle')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Page 3/4'), findsOneWidget);
+      },
+    );
   });
 }

@@ -168,6 +168,7 @@ class HomeSectionsView extends ConsumerWidget {
                   title: item.title,
                   subtitle: item.subtitle,
                   posterUrl: item.posterUrl,
+                  posterHeaders: item.posterHeaders,
                   rating: item.rating,
                   badge: item.badge,
                   fallbackIcon: mediaFallbackIconForType(
@@ -259,6 +260,9 @@ class _HeroBanner extends StatelessWidget {
                         item.posterUrl!.trim().isNotEmpty)
                       Image.network(
                         item.posterUrl!,
+                        headers: item.posterHeaders.isEmpty
+                            ? null
+                            : item.posterHeaders,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) =>
                             _HeroBackdropFallback(icon: fallbackIcon),
@@ -297,6 +301,9 @@ class _HeroBanner extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(10),
                                 child: Image.network(
                                   item.posterUrl!,
+                                  headers: item.posterHeaders.isEmpty
+                                      ? null
+                                      : item.posterHeaders,
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, _, _) =>
                                       _HeroBackdropFallback(icon: fallbackIcon),
@@ -536,6 +543,7 @@ class MediaPosterCard extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.posterUrl,
+    this.posterHeaders = const {},
     this.rating,
     this.badge,
     required this.fallbackIcon,
@@ -546,6 +554,7 @@ class MediaPosterCard extends StatelessWidget {
   final String title;
   final String? subtitle;
   final String? posterUrl;
+  final Map<String, String> posterHeaders;
   final double? rating;
   final String? badge;
   final IconData fallbackIcon;
@@ -569,6 +578,7 @@ class MediaPosterCard extends StatelessWidget {
             Expanded(
               child: MediaPosterImage(
                 posterUrl: posterUrl,
+                headers: posterHeaders,
                 fallbackIcon: fallbackIcon,
                 rating: rating,
                 badge: badge,

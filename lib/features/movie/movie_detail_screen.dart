@@ -38,6 +38,8 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
   MediaDetail? _detail;
   int _selectedServerIndex = 0;
   int _selectedEpisodeRangeIndex = 0;
+  bool _didAutoSelectHistoryRange = false;
+  final TextEditingController _episodeSearchController = TextEditingController();
 
   bool _isFavorite = false;
   bool _isTogglingFavorite = false;
@@ -48,6 +50,28 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
   void initState() {
     super.initState();
     _loadInitial();
+  }
+
+  @override
+  void dispose() {
+    _episodeSearchController.dispose();
+    super.dispose();
+  }
+
+  void _syncRangeToHistory() {
+    if (_didAutoSelectHistoryRange) return;
+    final detail = _detail;
+    final lastId = _historyEntry?.lastEpisodeOrChapterId;
+    if (detail == null || lastId == null || detail.servers.isEmpty) return;
+
+    final activeServerIndex =
+        _selectedServerIndex.clamp(0, detail.servers.length - 1);
+    final episodes = detail.servers[activeServerIndex].episodes;
+    final idx = episodes.indexWhere((e) => e.id == lastId);
+    if (idx >= 0) {
+      _selectedEpisodeRangeIndex = idx ~/ _episodeRangeSize;
+      _didAutoSelectHistoryRange = true;
+    }
   }
 
   Future<void> _loadInitial() async {
@@ -74,6 +98,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
       setState(() {
         _isFavorite = fav;
         _historyEntry = history;
+        _syncRangeToHistory();
       });
     } catch (_) {
       // Ignore local metadata lookup errors so detail loading continues.
@@ -95,6 +120,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
         _detail = detail;
         _selectedServerIndex = 0;
         _selectedEpisodeRangeIndex = 0;
+        _syncRangeToHistory();
         _isLoading = false;
       });
     } catch (error) {
@@ -263,7 +289,9 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
     final episodes =
         servers.isEmpty ? const <Episode>[] : servers[activeServerIndex].episodes;
 
-    final hasRanges = episodes.length > _episodeRangeSize;
+    final searchQuery = _episodeSearchController.text.trim().toLowerCase();
+    final isFiltering = searchQuery.isNotEmpty;
+    final hasRanges = !isFiltering && episodes.length > _episodeRangeSize;
     final rangeCount = hasRanges
         ? (episodes.length + _episodeRangeSize - 1) ~/ _episodeRangeSize
         : 1;
@@ -273,9 +301,17 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
     final rangeStart = activeRangeIndex * _episodeRangeSize;
     final rangeEnd =
         (rangeStart + _episodeRangeSize).clamp(0, episodes.length);
-    final visibleEpisodes = hasRanges
-        ? episodes.sublist(rangeStart, rangeEnd)
-        : episodes;
+
+    final visibleIndices = isFiltering
+        ? [
+            for (var i = 0; i < episodes.length; i++)
+              if (episodes[i].name.toLowerCase().contains(searchQuery) ||
+                  '${i + 1}'.contains(searchQuery))
+                i,
+          ]
+        : [
+            for (var i = rangeStart; i < rangeEnd; i++) i,
+          ];
 
     return CustomScrollView(
       slivers: [
@@ -339,6 +375,30 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                     'Episodes (${episodes.length})',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
+                  if (episodes.length > 20) ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      key: const Key('movie-episode-search'),
+                      controller: _episodeSearchController,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: 'Tìm nhanh tập (VD: 50, 120)...',
+                        prefixIcon: const Icon(Icons.search, size: 18),
+                        suffixIcon: isFiltering
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                onPressed: () => setState(
+                                  () => _episodeSearchController.clear(),
+                                ),
+                              )
+                            : null,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ],
                   if (hasRanges) ...[
                     const SizedBox(height: 8),
                     SingleChildScrollView(
@@ -366,11 +426,15 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
               ),
             ),
           ),
-          if (episodes.isEmpty)
-            const SliverToBoxAdapter(
+          if (visibleIndices.isEmpty)
+            SliverToBoxAdapter(
               child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('No episodes available on this server.'),
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  isFiltering
+                      ? 'Không tìm thấy tập phù hợp.'
+                      : 'No episodes available on this server.',
+                ),
               ),
             )
           else
@@ -385,8 +449,8 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                 ),
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
-                    final episode = visibleEpisodes[index];
-                    final globalIndex = rangeStart + index;
+                    final globalIndex = visibleIndices[index];
+                    final episode = episodes[globalIndex];
                     final isResolving = _resolvingEpisodeId == episode.id;
                     final isLastWatched =
                         _historyEntry?.lastEpisodeOrChapterId == episode.id;
@@ -455,7 +519,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                       ),
                     );
                   },
-                  childCount: visibleEpisodes.length,
+                  childCount: visibleIndices.length,
                 ),
               ),
             ),
@@ -501,6 +565,9 @@ class _MovieHeaderSection extends StatelessWidget {
         child: posterUrl != null && posterUrl.trim().isNotEmpty
             ? Image.network(
                 posterUrl,
+                headers: detail.posterHeaders.isEmpty
+                    ? null
+                    : detail.posterHeaders,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => const _PosterPlaceholder(),
               )

@@ -507,27 +507,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               )
             : const Text('Claw Media'),
-        actions: showHomeVersionBadge
-            ? [
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Center(
-                    child: Text(
-                      'v$appVersion',
-                      key: const Key('home-version-badge'),
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            fontSize: 11,
-                            letterSpacing: 0.2,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant
-                                .withValues(alpha: 0.55),
-                          ),
-                    ),
-                  ),
+        actions: [
+          if (showHomeVersionBadge)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Center(
+                child: Text(
+                  'v$appVersion',
+                  key: const Key('home-version-badge'),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        fontSize: 11,
+                        letterSpacing: 0.2,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .onSurfaceVariant
+                            .withValues(alpha: 0.55),
+                      ),
                 ),
-              ]
-            : null,
+              ),
+            ),
+          IconButton(
+            key: const Key('open-settings-button'),
+            tooltip: 'Cài đặt',
+            onPressed: () => _navigate('/settings'),
+            icon: const Icon(Icons.settings_outlined),
+          ),
+        ],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -678,6 +683,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   title: item.title,
                   subtitle: item.subtitle,
                   posterUrl: item.posterUrl,
+                  posterHeaders: item.posterHeaders,
                   rating: item.rating,
                   badge: item.badge,
                   fallbackIcon: mediaFallbackIconForType(effectiveType),

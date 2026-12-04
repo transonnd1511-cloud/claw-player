@@ -24,6 +24,7 @@ class ComicReaderArgs {
     required this.chapters,
     required this.initialChapterIndex,
     required this.initialContent,
+    this.initialPageIndex = 0,
   });
 
   final String pluginId;
@@ -33,6 +34,7 @@ class ComicReaderArgs {
   final List<Chapter> chapters;
   final int initialChapterIndex;
   final ChapterContent initialContent;
+  final int initialPageIndex;
 }
 
 class _ComicNextStepIntent extends Intent {
@@ -62,6 +64,7 @@ class ComicReaderScreen extends ConsumerStatefulWidget {
     required this.chapters,
     required this.initialChapterIndex,
     required this.initialContent,
+    this.initialPageIndex = 0,
   });
 
   factory ComicReaderScreen.fromArgs(ComicReaderArgs args, {Key? key}) {
@@ -74,6 +77,7 @@ class ComicReaderScreen extends ConsumerStatefulWidget {
       chapters: args.chapters,
       initialChapterIndex: args.initialChapterIndex,
       initialContent: args.initialContent,
+      initialPageIndex: args.initialPageIndex,
     );
   }
 
@@ -84,6 +88,7 @@ class ComicReaderScreen extends ConsumerStatefulWidget {
   final List<Chapter> chapters;
   final int initialChapterIndex;
   final ChapterContent initialContent;
+  final int initialPageIndex;
 
   @override
   ConsumerState<ComicReaderScreen> createState() => _ComicReaderScreenState();
@@ -131,6 +136,11 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
         ? 0
         : widget.initialChapterIndex.clamp(0, widget.chapters.length - 1);
     _currentContent = widget.initialContent;
+    final imageCount = _currentContent.images.length;
+    _currentPageIndex = imageCount == 0
+        ? 0
+        : widget.initialPageIndex.clamp(0, imageCount - 1);
+    _pageController = PageController(initialPage: _currentPageIndex);
 
     final current = _currentChapter;
     if (current != null) {
@@ -633,10 +643,16 @@ class _ComicPageImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cacheWidth = (screenWidth * dpr).round().clamp(480, 1440);
+
     return Image.network(
       image.url,
       headers: image.headers.isEmpty ? null : image.headers,
       fit: fit,
+      cacheWidth: cacheWidth,
+      filterQuality: FilterQuality.medium,
       loadingBuilder: (context, child, progress) {
         if (progress == null) return child;
         return SizedBox(

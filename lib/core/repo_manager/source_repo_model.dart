@@ -39,6 +39,7 @@ class PluginManifest {
     required this.name,
     required this.type,
     this.group,
+    this.isExtended = false,
     required this.version,
     this.iconUrl,
     this.format = PluginFormat.js,
@@ -86,6 +87,9 @@ class PluginManifest {
       name: requireString(json, 'name', prefix: prefix),
       type: type,
       group: optionalString(json, 'group', prefix: prefix),
+      isExtended: optionalBool(json, 'isExtended', prefix: prefix) ||
+          optionalBool(json, 'isAdult', prefix: prefix) ||
+          optionalBool(json, 'nsfw', prefix: prefix),
       version: requireString(json, 'version', prefix: prefix),
       iconUrl: optionalString(json, 'iconUrl', prefix: prefix),
       format: format,
@@ -108,6 +112,7 @@ class PluginManifest {
   final String name;
   final PluginType type;
   final String? group;
+  final bool isExtended;
   final String version;
   final String? iconUrl;
   final PluginFormat format;
@@ -119,6 +124,7 @@ class PluginManifest {
         'name': name,
         'type': type.name,
         if (group != null && group!.isNotEmpty) 'group': group,
+        if (isExtended) 'isExtended': isExtended,
         'version': version,
         if (iconUrl != null) 'iconUrl': iconUrl,
         'format': format.name,
@@ -134,6 +140,7 @@ class SourceRepo {
     required this.repoName,
     this.author,
     this.lockVersion = false,
+    this.isExtended = false,
     required this.sourceUrl,
     this.groups = const [],
     required this.plugins,
@@ -165,6 +172,9 @@ class SourceRepo {
       repoName: requireString(json, 'repoName'),
       author: optionalString(json, 'author'),
       lockVersion: optionalBool(json, 'lockVersion'),
+      isExtended: optionalBool(json, 'isExtended') ||
+          optionalBool(json, 'isAdult') ||
+          optionalBool(json, 'nsfw'),
       sourceUrl: resolvedSourceUrl,
       groups: groups,
       plugins: parseModelList(json, 'plugins', PluginManifest._fromJson),
@@ -176,6 +186,7 @@ class SourceRepo {
   final String repoName;
   final String? author;
   final bool lockVersion;
+  final bool isExtended;
   final String sourceUrl;
   final List<SourceGroup> groups;
   final List<PluginManifest> plugins;
@@ -186,6 +197,7 @@ class SourceRepo {
         'repoName': repoName,
         if (author != null) 'author': author,
         if (lockVersion) 'lockVersion': lockVersion,
+        if (isExtended) 'isExtended': isExtended,
         if (sourceUrl.isNotEmpty) 'sourceUrl': sourceUrl,
         if (groups.isNotEmpty) 'groups': groups.map((g) => g.toJson()).toList(),
         'plugins': plugins.map((p) => p.toJson()).toList(),

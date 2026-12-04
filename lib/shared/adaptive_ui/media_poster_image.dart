@@ -7,12 +7,14 @@ class MediaPosterImage extends StatelessWidget {
     super.key,
     required this.posterUrl,
     required this.fallbackIcon,
+    this.headers = const {},
     this.rating,
     this.badge,
   });
 
   final String? posterUrl;
   final IconData fallbackIcon;
+  final Map<String, String> headers;
   final double? rating;
   final String? badge;
 
@@ -31,6 +33,7 @@ class MediaPosterImage extends StatelessWidget {
           posterUrl != null && posterUrl!.trim().isNotEmpty
               ? Image.network(
                   posterUrl!,
+                  headers: headers.isEmpty ? null : headers,
                   fit: BoxFit.cover,
                   frameBuilder: (
                     context,

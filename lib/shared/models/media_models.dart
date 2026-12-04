@@ -8,6 +8,7 @@ class MediaItem {
     required this.id,
     required this.title,
     this.posterUrl,
+    this.posterHeaders = const {},
     this.subtitle,
     this.type,
     this.rating,
@@ -22,6 +23,7 @@ class MediaItem {
       id: requireString(json, 'id', prefix: prefix),
       title: requireString(json, 'title', prefix: prefix),
       posterUrl: optionalString(json, 'posterUrl', prefix: prefix),
+      posterHeaders: optionalStringMap(json, 'posterHeaders', prefix: prefix),
       subtitle: optionalString(json, 'subtitle', prefix: prefix),
       type: optionalString(json, 'type', prefix: prefix),
       rating: optionalDouble(json, 'rating', prefix: prefix),
@@ -33,6 +35,7 @@ class MediaItem {
   final String id;
   final String title;
   final String? posterUrl;
+  final Map<String, String> posterHeaders;
   final String? subtitle;
   final String? type;
   final double? rating;
@@ -43,6 +46,7 @@ class MediaItem {
         'id': id,
         'title': title,
         if (posterUrl != null) 'posterUrl': posterUrl,
+        if (posterHeaders.isNotEmpty) 'posterHeaders': posterHeaders,
         if (subtitle != null) 'subtitle': subtitle,
         if (type != null) 'type': type,
         if (rating != null) 'rating': rating,
@@ -263,6 +267,7 @@ class MediaDetail {
     required this.id,
     required this.title,
     this.posterUrl,
+    this.posterHeaders = const {},
     this.author,
     this.description,
     this.tags = const [],
@@ -277,6 +282,7 @@ class MediaDetail {
       id: requireString(json, 'id'),
       title: requireString(json, 'title'),
       posterUrl: optionalString(json, 'posterUrl'),
+      posterHeaders: optionalStringMap(json, 'posterHeaders'),
       author: optionalString(json, 'author'),
       description: optionalString(json, 'description'),
       tags: optionalStringList(json, 'tags'),
@@ -300,6 +306,7 @@ class MediaDetail {
   final String id;
   final String title;
   final String? posterUrl;
+  final Map<String, String> posterHeaders;
   final String? author;
   final String? description;
   final List<String> tags;
@@ -312,6 +319,7 @@ class MediaDetail {
         'id': id,
         'title': title,
         if (posterUrl != null) 'posterUrl': posterUrl,
+        if (posterHeaders.isNotEmpty) 'posterHeaders': posterHeaders,
         if (author != null) 'author': author,
         if (description != null) 'description': description,
         'tags': tags,

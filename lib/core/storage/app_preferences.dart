@@ -1,0 +1,103 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+/// Lightweight file-backed preferences store for small app-level selections
+/// such as the last active plugin ID and feature toggles.
+class AppPreferences {
+  AppPreferences({Future<Directory> Function()? directoryProvider})
+      : _customDirectoryProvider = directoryProvider;
+
+  static const String _activePluginFileName = 'claw_active_plugin.txt';
+  static const String _settingsFileName = 'claw_settings.json';
+  static const String keyShowExtendedSources = 'show_extended_sources';
+  static const String keyDebugMode = 'debug_mode';
+
+  final Future<Directory> Function()? _customDirectoryProvider;
+
+  Future<File?> _resolveFile(String fileName) async {
+    try {
+      if (_customDirectoryProvider == null &&
+          Platform.environment['FLUTTER_TEST'] == 'true') {
+        return null;
+      }
+      final dir = await (_customDirectoryProvider?.call() ??
+          getApplicationDocumentsDirectory());
+      return File(p.join(dir.path, fileName));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Reads the last selected active plugin ID, or `null` if none was saved.
+  Future<String?> readActivePluginId() async {
+    try {
+      final file = await _resolveFile(_activePluginFileName);
+      if (file == null || !await file.exists()) {
+        return null;
+      }
+      final value = (await file.readAsString()).trim();
+      return value.isEmpty ? null : value;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Persists [pluginId] (or clears the saved value when `null` / empty).
+  Future<void> writeActivePluginId(String? pluginId) async {
+    try {
+      final file = await _resolveFile(_activePluginFileName);
+      if (file == null) return;
+      final trimmed = pluginId?.trim();
+      if (trimmed == null || trimmed.isEmpty) {
+        if (await file.exists()) {
+          await file.delete();
+        }
+        return;
+      }
+      await file.parent.create(recursive: true);
+      await file.writeAsString(trimmed, flush: true);
+    } catch (_) {
+      // Best-effort persistence; ignore I/O errors in restricted environments.
+    }
+  }
+
+  Future<Map<String, dynamic>> _readSettingsMap() async {
+    try {
+      final file = await _resolveFile(_settingsFileName);
+      if (file == null || !await file.exists()) {
+        return <String, dynamic>{};
+      }
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+      return <String, dynamic>{};
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+
+  /// Reads a boolean setting by [key], returning [defaultValue] if unset.
+  Future<bool> readBoolSetting(String key, {bool defaultValue = false}) async {
+    final map = await _readSettingsMap();
+    final value = map[key];
+    return value is bool ? value : defaultValue;
+  }
+
+  /// Persists a boolean setting [value] under [key].
+  Future<void> writeBoolSetting(String key, bool value) async {
+    try {
+      final file = await _resolveFile(_settingsFileName);
+      if (file == null) return;
+      final map = await _readSettingsMap();
+      map[key] = value;
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode(map), flush: true);
+    } catch (_) {
+      // Best-effort persistence.
+    }
+  }
+}

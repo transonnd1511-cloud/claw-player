@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:claw_media/core/debug/debug_telemetry.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:encrypt/encrypt.dart' as enc;
@@ -260,5 +261,6 @@ class HostBridge {
         timestamp: DateTime.now(),
       ),
     );
+    DebugTelemetry.instance.recordLog(level, message);
   }
 }

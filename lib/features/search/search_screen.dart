@@ -15,6 +15,7 @@ class _SearchResultHit {
     required this.id,
     required this.title,
     this.posterUrl,
+    this.posterHeaders = const {},
     this.subtitle,
     this.rating,
     this.badge,
@@ -24,6 +25,7 @@ class _SearchResultHit {
   final String id;
   final String title;
   final String? posterUrl;
+  final Map<String, String> posterHeaders;
   final String? subtitle;
   final double? rating;
   final String? badge;
@@ -153,6 +155,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 id: item.id,
                 title: item.title,
                 posterUrl: item.posterUrl,
+                posterHeaders: item.posterHeaders,
                 subtitle: item.subtitle,
                 rating: item.rating,
                 badge: item.badge,
@@ -398,6 +401,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         Expanded(
                           child: MediaPosterImage(
                             posterUrl: hit.posterUrl,
+                            headers: hit.posterHeaders,
                             fallbackIcon: _fallbackIconForType(hit.plugin.type),
                             rating: hit.rating,
                             badge: hit.badge,

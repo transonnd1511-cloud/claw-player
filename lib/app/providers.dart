@@ -1,14 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:claw_media/core/app_config/app_config_model.dart';
 import 'package:claw_media/core/app_config/app_config_service.dart';
 import 'package:claw_media/core/app_config/app_updater.dart';
+import 'package:claw_media/core/debug/debug_telemetry.dart';
 import 'package:claw_media/core/plugin_engine/js_plugin_runtime.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/repo_manager_service.dart';
 import 'package:claw_media/core/repo_manager/source_group_catalog.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/core/storage/app_preferences.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -43,14 +46,98 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
   return db;
 });
 
-/// Shared Dio HTTP client configured with conservative defaults.
+/// Global debug telemetry store recording API calls & logs when debug mode is on.
+final debugTelemetryProvider = Provider<DebugTelemetry>((ref) {
+  return DebugTelemetry.instance;
+});
+
+/// Shared Dio HTTP client configured with conservative defaults and optional
+/// debug-mode API tracing.
 final dioProvider = Provider<Dio>((ref) {
-  return Dio(
+  final dio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 15),
       receiveTimeout: const Duration(seconds: 20),
     ),
   );
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (options, handler) {
+        if (DebugTelemetry.instance.enabled) {
+          options.extra['_debugStartMs'] =
+              DateTime.now().millisecondsSinceEpoch;
+        }
+        handler.next(options);
+      },
+      onResponse: (response, handler) {
+        if (DebugTelemetry.instance.enabled) {
+          final req = response.requestOptions;
+          final startMs = req.extra['_debugStartMs'] as int?;
+          final elapsed = startMs != null
+              ? DateTime.now().millisecondsSinceEpoch - startMs
+              : null;
+          final reqHeaders = {
+            for (final entry in req.headers.entries)
+              entry.key: '${entry.value}',
+          };
+          final resHeaders = <String, String>{};
+          response.headers.forEach((k, v) {
+            resHeaders[k] = v.join(', ');
+          });
+          final resBody = DebugTelemetryEntry.formatPayload(response.data);
+          final contentLenHeader = response.headers.value('content-length');
+          final parsedBytes = contentLenHeader != null
+              ? int.tryParse(contentLenHeader)
+              : null;
+          DebugTelemetry.instance.recordApi(
+            method: req.method,
+            url: req.uri.toString(),
+            statusCode: response.statusCode,
+            durationMs: elapsed,
+            requestHeaders: reqHeaders,
+            requestBody: DebugTelemetryEntry.formatPayload(req.data),
+            responseHeaders: resHeaders,
+            responseBody: resBody,
+            responseBytes: parsedBytes ?? resBody.length,
+          );
+        }
+        handler.next(response);
+      },
+      onError: (error, handler) {
+        if (DebugTelemetry.instance.enabled) {
+          final req = error.requestOptions;
+          final startMs = req.extra['_debugStartMs'] as int?;
+          final elapsed = startMs != null
+              ? DateTime.now().millisecondsSinceEpoch - startMs
+              : null;
+          final reqHeaders = {
+            for (final entry in req.headers.entries)
+              entry.key: '${entry.value}',
+          };
+          final resHeaders = <String, String>{};
+          error.response?.headers.forEach((k, v) {
+            resHeaders[k] = v.join(', ');
+          });
+          final resBody =
+              DebugTelemetryEntry.formatPayload(error.response?.data);
+          DebugTelemetry.instance.recordApi(
+            method: req.method,
+            url: req.uri.toString(),
+            statusCode: error.response?.statusCode,
+            durationMs: elapsed,
+            error: error.message ?? error.toString(),
+            requestHeaders: reqHeaders,
+            requestBody: DebugTelemetryEntry.formatPayload(req.data),
+            responseHeaders: resHeaders,
+            responseBody: resBody.isEmpty ? null : resBody,
+            responseBytes: resBody.isEmpty ? null : utf8.encode(resBody).length,
+          );
+        }
+        handler.next(error);
+      },
+    ),
+  );
+  return dio;
 });
 
 /// Remote app configuration and update checker service.
@@ -100,37 +187,132 @@ final sourceGroupCatalogProvider = Provider<SourceGroupCatalog>((ref) {
 });
 
 /// Lists enabled plugins across enabled repositories, optionally filtered by
-/// [PluginType].
+/// [PluginType] and respecting [showExtendedSourcesProvider].
 final enabledPluginsProvider =
-    FutureProvider.family<List<PluginsCacheData>, PluginType?>((ref, type) {
-  return ref.watch(repoManagerProvider).listEnabledPlugins(type: type);
+    FutureProvider.family<List<PluginsCacheData>, PluginType?>((ref, type) async {
+  final plugins =
+      await ref.watch(repoManagerProvider).listEnabledPlugins(type: type);
+  final showExtended = ref.watch(showExtendedSourcesProvider);
+  if (showExtended) {
+    return plugins;
+  }
+  final catalog = ref.watch(sourceGroupCatalogProvider);
+  return [
+    for (final plugin in plugins)
+      if (!catalog.isExtendedPlugin(plugin)) plugin,
+  ];
 });
 
 /// Lists all plugins from enabled repositories (including individually disabled
-/// ones) for management in the Active Sources tab.
+/// ones) for management in the Active Sources tab, respecting
+/// [showExtendedSourcesProvider].
 final availablePluginsProvider =
-    FutureProvider.family<List<PluginsCacheData>, PluginType?>((ref, type) {
-  return ref
+    FutureProvider.family<List<PluginsCacheData>, PluginType?>((ref, type) async {
+  final plugins = await ref
       .watch(repoManagerProvider)
       .listPluginsFromEnabledRepos(type: type);
+  final showExtended = ref.watch(showExtendedSourcesProvider);
+  if (showExtended) {
+    return plugins;
+  }
+  final catalog = ref.watch(sourceGroupCatalogProvider);
+  return [
+    for (final plugin in plugins)
+      if (!catalog.isExtendedPlugin(plugin)) plugin,
+  ];
+});
+
+/// Lightweight file-backed preferences store.
+final appPreferencesProvider = Provider<AppPreferences>((ref) {
+  return AppPreferences();
+});
+
+class PersistedBoolNotifier extends StateNotifier<bool> {
+  PersistedBoolNotifier({
+    required this._prefs,
+    required this._key,
+    bool initialValue = false,
+    this._onChanged,
+  }) : super(initialValue) {
+    _load();
+  }
+
+  final AppPreferences _prefs;
+  final String _key;
+  final void Function(bool value)? _onChanged;
+  bool _hasUserOverride = false;
+
+  Future<void> _load() async {
+    final saved = await _prefs.readBoolSetting(_key, defaultValue: state);
+    if (!mounted || _hasUserOverride) return;
+    state = saved;
+    _onChanged?.call(saved);
+  }
+
+  Future<void> setEnabled(bool value) async {
+    _hasUserOverride = true;
+    state = value;
+    _onChanged?.call(value);
+    await _prefs.writeBoolSetting(_key, value);
+  }
+}
+
+/// Controls visibility of extended community sources (hidden by default).
+final showExtendedSourcesProvider =
+    StateNotifierProvider<PersistedBoolNotifier, bool>((ref) {
+  return PersistedBoolNotifier(
+    prefs: ref.watch(appPreferencesProvider),
+    key: AppPreferences.keyShowExtendedSources,
+  );
+});
+
+/// Controls global debug mode (logging + live API overlay).
+final debugModeProvider =
+    StateNotifierProvider<PersistedBoolNotifier, bool>((ref) {
+  return PersistedBoolNotifier(
+    prefs: ref.watch(appPreferencesProvider),
+    key: AppPreferences.keyDebugMode,
+    onChanged: DebugTelemetry.instance.setEnabled,
+  );
+});
+
+/// Loads the last persisted active plugin ID on app startup.
+final savedActivePluginIdProvider = FutureProvider<String?>((ref) {
+  return ref.watch(appPreferencesProvider).readActivePluginId();
 });
 
 /// Currently selected active plugin ID shared across Home and Sources screens.
 final activePluginIdProvider = StateProvider<String?>((ref) => null);
 
-/// Derives the active [PluginsCacheData] from [enabledPluginsProvider] and
-/// [activePluginIdProvider], falling back to the first enabled plugin when no
-/// ID is selected or the selected plugin is no longer enabled.
+/// Derives the active [PluginsCacheData] from [enabledPluginsProvider],
+/// [activePluginIdProvider], and [savedActivePluginIdProvider], falling back to
+/// the first enabled plugin when no ID is selected or the saved plugin is no
+/// longer enabled.
 final activePluginProvider = Provider<AsyncValue<PluginsCacheData?>>((ref) {
+  final prefs = ref.watch(appPreferencesProvider);
+  ref.listen<String?>(activePluginIdProvider, (previous, next) {
+    if (previous != next) {
+      unawaited(prefs.writeActivePluginId(next));
+    }
+  });
+
   final pluginsAsync = ref.watch(enabledPluginsProvider(null));
-  final activeId = ref.watch(activePluginIdProvider);
+  final selectedId = ref.watch(activePluginIdProvider);
+  final savedIdAsync =
+      selectedId == null ? ref.watch(savedActivePluginIdProvider) : null;
+
+  if (selectedId == null && savedIdAsync != null && savedIdAsync.isLoading) {
+    return const AsyncValue.loading();
+  }
+
+  final effectiveId = selectedId ?? savedIdAsync?.valueOrNull;
   return pluginsAsync.whenData((plugins) {
     if (plugins.isEmpty) {
       return null;
     }
-    if (activeId != null) {
+    if (effectiveId != null) {
       for (final plugin in plugins) {
-        if (plugin.pluginId == activeId) {
+        if (plugin.pluginId == effectiveId) {
           return plugin;
         }
       }
@@ -205,7 +387,7 @@ final favoritesListProvider = FutureProvider<List<FavoriteEntry>>((ref) {
   return ref.watch(appDatabaseProvider).getFavorites();
 });
 
-const String fallbackAppVersion = '1.0.4';
+const String fallbackAppVersion = '1.0.5';
 
 /// Resolves the running app semantic version (`X.Y.Z`), falling back to
 /// [fallbackAppVersion] in headless/test environments.

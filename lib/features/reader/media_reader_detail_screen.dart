@@ -37,6 +37,8 @@ class MediaReaderDetailScreen extends ConsumerStatefulWidget {
 
 class _MediaReaderDetailScreenState
     extends ConsumerState<MediaReaderDetailScreen> {
+  static const int _chapterRangeSize = 50;
+
   bool _isLoading = true;
   Object? _error;
   MediaDetail? _detail;
@@ -44,8 +46,33 @@ class _MediaReaderDetailScreenState
   bool _isFavorite = false;
   bool _isTogglingFavorite = false;
   bool _sortDescending = false;
+  int _selectedChapterRangeIndex = 0;
+  bool _didAutoSelectHistoryRange = false;
+  final TextEditingController _chapterSearchController = TextEditingController();
   HistoryEntry? _historyEntry;
   String? _resolvingChapterId;
+
+  @override
+  void dispose() {
+    _chapterSearchController.dispose();
+    super.dispose();
+  }
+
+  void _syncRangeToHistory() {
+    if (_didAutoSelectHistoryRange) return;
+    final detail = _detail;
+    final lastId = _historyEntry?.lastEpisodeOrChapterId;
+    if (detail == null || lastId == null || detail.chapters.isEmpty) return;
+
+    final displayed = _sortDescending
+        ? detail.chapters.reversed.toList()
+        : detail.chapters;
+    final idx = displayed.indexWhere((c) => c.id == lastId);
+    if (idx >= 0) {
+      _selectedChapterRangeIndex = idx ~/ _chapterRangeSize;
+      _didAutoSelectHistoryRange = true;
+    }
+  }
 
   String get _effectiveMediaType {
     final explicit = widget.mediaType?.trim();
@@ -89,6 +116,7 @@ class _MediaReaderDetailScreenState
       setState(() {
         _isFavorite = fav;
         _historyEntry = history;
+        _syncRangeToHistory();
       });
     } catch (_) {
       // Ignore local metadata lookup errors so detail loading continues.
@@ -108,6 +136,8 @@ class _MediaReaderDetailScreenState
       if (!mounted) return;
       setState(() {
         _detail = detail;
+        _selectedChapterRangeIndex = 0;
+        _syncRangeToHistory();
         _isLoading = false;
       });
     } catch (error) {
@@ -196,6 +226,7 @@ class _MediaReaderDetailScreenState
           chapters: canonicalChapters,
           initialChapterIndex: canonicalIndex,
           initialContent: content,
+          initialPageIndex: resumeOffset,
         );
         if (router != null) {
           await router.push('/reader/comic', extra: args);
@@ -291,6 +322,29 @@ class _MediaReaderDetailScreenState
     final displayedChapters = _sortDescending
         ? canonicalChapters.reversed.toList()
         : canonicalChapters;
+    final searchQuery = _chapterSearchController.text.trim().toLowerCase();
+    final isFiltering = searchQuery.isNotEmpty;
+    final hasRanges = !isFiltering && displayedChapters.length > _chapterRangeSize;
+    final rangeCount = hasRanges
+        ? (displayedChapters.length + _chapterRangeSize - 1) ~/ _chapterRangeSize
+        : 1;
+    final activeRangeIndex = hasRanges
+        ? _selectedChapterRangeIndex.clamp(0, rangeCount - 1)
+        : 0;
+    final rangeStart = activeRangeIndex * _chapterRangeSize;
+    final rangeEnd =
+        (rangeStart + _chapterRangeSize).clamp(0, displayedChapters.length);
+
+    final visibleDisplayIndices = isFiltering
+        ? [
+            for (var i = 0; i < displayedChapters.length; i++)
+              if (displayedChapters[i].name.toLowerCase().contains(searchQuery) ||
+                  '${i + 1}'.contains(searchQuery))
+                i,
+          ]
+        : [
+            for (var i = rangeStart; i < rangeEnd; i++) i,
+          ];
 
     return CustomScrollView(
       slivers: [
@@ -311,43 +365,103 @@ class _MediaReaderDetailScreenState
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Chapters (${canonicalChapters.length})',
-                  style: Theme.of(context).textTheme.titleMedium,
+                Row(
+                  children: [
+                    Text(
+                      'Chapters (${canonicalChapters.length})',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const Spacer(),
+                    OutlinedButton.icon(
+                      key: const Key('chapter-sort-toggle'),
+                      onPressed: canonicalChapters.length > 1
+                          ? () => setState(() {
+                                _sortDescending = !_sortDescending;
+                                _selectedChapterRangeIndex = 0;
+                              })
+                          : null,
+                      icon: const Icon(Icons.swap_vert, size: 18),
+                      label: Text(_sortDescending ? 'Desc' : 'Asc'),
+                    ),
+                  ],
                 ),
-                const Spacer(),
-                OutlinedButton.icon(
-                  key: const Key('chapter-sort-toggle'),
-                  onPressed: canonicalChapters.length > 1
-                      ? () => setState(() => _sortDescending = !_sortDescending)
-                      : null,
-                  icon: const Icon(Icons.swap_vert, size: 18),
-                  label: Text(_sortDescending ? 'Desc' : 'Asc'),
-                ),
+                if (canonicalChapters.length > 20) ...[
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('reader-chapter-search'),
+                    controller: _chapterSearchController,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'Tìm nhanh chương (VD: 100, 1120)...',
+                      prefixIcon: const Icon(Icons.search, size: 18),
+                      suffixIcon: isFiltering
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 18),
+                              onPressed: () => setState(
+                                () => _chapterSearchController.clear(),
+                              ),
+                            )
+                          : null,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ],
+                if (hasRanges) ...[
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < rangeCount; i++) ...[
+                          ChoiceChip(
+                            key: Key('reader-chapter-range-$i'),
+                            label: Text(
+                              '${i * _chapterRangeSize + 1}\u2013${((i + 1) * _chapterRangeSize).clamp(1, displayedChapters.length)}',
+                            ),
+                            selected: i == activeRangeIndex,
+                            onSelected: (_) {
+                              setState(() => _selectedChapterRangeIndex = i);
+                            },
+                          ),
+                          if (i < rangeCount - 1) const SizedBox(width: 8),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
         ),
-        if (displayedChapters.isEmpty)
-          const SliverToBoxAdapter(
+        if (visibleDisplayIndices.isEmpty)
+          SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No chapters available.'),
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                isFiltering
+                    ? 'Không tìm thấy chương phù hợp.'
+                    : 'No chapters available.',
+              ),
             ),
           )
         else
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
             sliver: SliverList.separated(
-              itemCount: displayedChapters.length,
+              itemCount: visibleDisplayIndices.length,
               separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (context, index) {
-                final chapter = displayedChapters[index];
+                final displayIndex = visibleDisplayIndices[index];
+                final chapter = displayedChapters[displayIndex];
                 final canonicalIndex = _sortDescending
-                    ? canonicalChapters.length - 1 - index
-                    : index;
+                    ? canonicalChapters.length - 1 - displayIndex
+                    : displayIndex;
                 final isResolving = _resolvingChapterId == chapter.id;
                 final isLastRead =
                     _historyEntry?.lastEpisodeOrChapterId == chapter.id;
@@ -465,6 +579,9 @@ class _ReaderHeaderSection extends StatelessWidget {
         child: posterUrl != null && posterUrl.trim().isNotEmpty
             ? Image.network(
                 posterUrl,
+                headers: detail.posterHeaders.isEmpty
+                    ? null
+                    : detail.posterHeaders,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => const _ReaderPosterPlaceholder(),
               )

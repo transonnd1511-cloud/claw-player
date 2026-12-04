@@ -678,5 +678,59 @@ void main() {
       expect(find.byType(IptvScreen), findsOneWidget);
       expect(find.text('Routed Channel'), findsOneWidget);
     });
+
+    testWidgets(
+      'MovieDetailScreen auto-selects episode range from history and filters via quick search',
+      (tester) async {
+        final episodes = [
+          for (var i = 1; i <= 120; i++) Episode(id: 'ep-$i', name: 'Tập $i'),
+        ];
+        await db.upsertHistory(
+          pluginId: 'movie-plugin',
+          itemId: 'long-series',
+          type: 'movie',
+          title: 'Long Series',
+          lastEpisodeOrChapterId: 'ep-75',
+          lastEpisodeOrChapterName: 'Tập 75',
+          positionSeconds: 120,
+        );
+        fakeRepo.onGetDetail = (_, _) async => MediaDetail(
+              id: 'long-series',
+              title: 'Long Series',
+              servers: [EpisodeServer(name: 'VIP', episodes: episodes)],
+            );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              pluginRepositoryProvider.overrideWithValue(fakeRepo),
+            ],
+            child: const MaterialApp(
+              home: MovieDetailScreen(
+                pluginId: 'movie-plugin',
+                itemId: 'long-series',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final range1 = tester.widget<ChoiceChip>(
+          find.byKey(const Key('movie-episode-range-1')),
+        );
+        expect(range1.selected, isTrue);
+        expect(find.text('Tập 51'), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const Key('movie-episode-search')),
+          '115',
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Tập 115'), findsOneWidget);
+        expect(find.text('Tập 75'), findsNothing);
+      },
+    );
   });
 }

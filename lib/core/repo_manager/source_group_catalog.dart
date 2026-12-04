@@ -11,12 +11,14 @@ class SourceGroupCatalog {
     required this._groupLabels,
     required this._declaredGroupOrder,
     required this._pluginGroupByKey,
+    required this._extendedPluginKeys,
   });
 
   static const SourceGroupCatalog empty = SourceGroupCatalog._(
     groupLabels: <String, String>{},
     declaredGroupOrder: <String>[],
     pluginGroupByKey: <String, String>{},
+    extendedPluginKeys: <String>{},
   );
 
   static const Map<String, String> defaultTypeLabels = <String, String>{
@@ -31,6 +33,7 @@ class SourceGroupCatalog {
     final groupLabels = <String, String>{};
     final declaredGroupOrder = <String>[];
     final pluginGroupByKey = <String, String>{};
+    final extendedPluginKeys = <String>{};
 
     for (final repo in repositories) {
       if (!repo.enabled) {
@@ -41,20 +44,43 @@ class SourceGroupCatalog {
         if (decoded is! Map) {
           continue;
         }
-        final parsed = SourceRepo.fromJson(
-          Map<String, dynamic>.from(decoded),
-          sourceUrl: repo.url,
-        );
-        for (final group in parsed.groups) {
-          if (!groupLabels.containsKey(group.id)) {
-            groupLabels[group.id] = group.name;
-            declaredGroupOrder.add(group.id);
+        final repoExtended = decoded['isExtended'] == true ||
+            decoded['isAdult'] == true ||
+            decoded['nsfw'] == true;
+        final rawGroups = decoded['groups'];
+        if (rawGroups is List) {
+          for (final g in rawGroups) {
+            if (g is! Map) continue;
+            final id = g['id']?.toString().trim();
+            final name = g['name']?.toString().trim();
+            if (id != null &&
+                id.isNotEmpty &&
+                name != null &&
+                name.isNotEmpty &&
+                !groupLabels.containsKey(id)) {
+              groupLabels[id] = name;
+              declaredGroupOrder.add(id);
+            }
           }
         }
-        for (final plugin in parsed.plugins) {
-          final groupId = plugin.group?.trim();
-          if (groupId != null && groupId.isNotEmpty) {
-            pluginGroupByKey[_pluginKey(repo.url, plugin.id)] = groupId;
+        final rawPlugins = decoded['plugins'];
+        if (rawPlugins is List) {
+          for (final p in rawPlugins) {
+            if (p is! Map) continue;
+            final pluginId = p['id']?.toString().trim();
+            if (pluginId == null || pluginId.isEmpty) continue;
+            final key = _pluginKey(repo.url, pluginId);
+            final groupId = p['group']?.toString().trim();
+            if (groupId != null && groupId.isNotEmpty) {
+              pluginGroupByKey[key] = groupId;
+            }
+            final pluginExtended = repoExtended ||
+                p['isExtended'] == true ||
+                p['isAdult'] == true ||
+                p['nsfw'] == true;
+            if (pluginExtended) {
+              extendedPluginKeys.add(key);
+            }
           }
         }
       } catch (_) {
@@ -66,15 +92,24 @@ class SourceGroupCatalog {
       groupLabels: Map.unmodifiable(groupLabels),
       declaredGroupOrder: List.unmodifiable(declaredGroupOrder),
       pluginGroupByKey: Map.unmodifiable(pluginGroupByKey),
+      extendedPluginKeys: Set.unmodifiable(extendedPluginKeys),
     );
   }
 
   final Map<String, String> _groupLabels;
   final List<String> _declaredGroupOrder;
   final Map<String, String> _pluginGroupByKey;
+  final Set<String> _extendedPluginKeys;
 
   static String _pluginKey(String repoUrl, String pluginId) =>
       '$repoUrl\n$pluginId';
+
+  /// Whether [plugin] belongs to an extended source hidden by default.
+  bool isExtendedPlugin(PluginsCacheData plugin) {
+    return _extendedPluginKeys.contains(
+      _pluginKey(plugin.repoUrl, plugin.pluginId),
+    );
+  }
 
   /// Effective group ID for [plugin], falling back to `plugin.type`.
   String groupIdFor(PluginsCacheData plugin) {

@@ -11,6 +11,7 @@ import 'package:claw_media/features/reader/media_reader_detail_screen.dart';
 import 'package:claw_media/features/reader/novel_reader_screen.dart';
 import 'package:claw_media/features/repositories/repositories_screen.dart';
 import 'package:claw_media/features/search/search_screen.dart';
+import 'package:claw_media/features/settings/settings_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/adaptive_ui/plugin_logo_avatar.dart';
@@ -89,6 +90,10 @@ GoRouter createAppRouter({String initialLocation = '/home'}) {
             ],
           ),
         ],
+      ),
+      GoRoute(
+        path: '/settings',
+        builder: (context, state) => const SettingsScreen(),
       ),
       GoRoute(
         path: '/playground',

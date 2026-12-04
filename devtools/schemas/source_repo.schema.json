@@ -36,6 +36,10 @@
       "format": "uri",
       "description": "Optional canonical URL where this source_repo.json is hosted."
     },
+    "isExtended": {
+      "type": "boolean",
+      "description": "Optional flag marking all plugins in this repository as extended sources."
+    },
     "groups": {
       "type": "array",
       "description": "Optional display group definitions for organizing sources in the UI.",

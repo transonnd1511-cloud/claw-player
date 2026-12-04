@@ -1,4 +1,5 @@
 import 'package:claw_media/app/router.dart';
+import 'package:claw_media/shared/debug/debug_api_overlay.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -124,6 +125,11 @@ class ClawMediaApp extends ConsumerWidget {
       darkTheme: theme,
       themeMode: ThemeMode.dark,
       routerConfig: router,
+      builder: (context, child) {
+        return DebugApiOverlay(
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
     );
   }
 }
