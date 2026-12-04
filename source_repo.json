@@ -81,9 +81,9 @@
     {
       "id": "gavangtv-sports",
       "name": "Gà Vàng TV (Bóng đá)",
-      "type": "movie",
+      "type": "sports",
       "group": "sports",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/gavangtv.js",
       "config": {
