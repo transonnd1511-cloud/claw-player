@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.4",
+    "latestVersion": "1.0.5",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Dynamic source groups in source_repo.json, Embed WebView player (NguonC), APK reuse after install-permission grant, and top-right mobile Home version badge.",
+    "changelog": "Remember active source on restart, chunked chapters & quick search, comic page resume, posterHeaders support, Settings (extended community sources & Alice-style HTTP Inspector), and memory optimizations.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.4/claw-media-v1.0.4.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.4/claw-media-v1.0.4.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.5/claw-media-v1.0.5.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.5/claw-media-v1.0.5.apk"
     }
   }
 }
