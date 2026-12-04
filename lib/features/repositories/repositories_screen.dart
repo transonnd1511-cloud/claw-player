@@ -34,6 +34,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     PluginType.comic: 'Comic',
     PluginType.novel: 'Novel',
     PluginType.iptv: 'IPTV',
+    PluginType.bilingual: 'Song ngữ',
   };
 
   @override

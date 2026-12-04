@@ -56,6 +56,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     PluginType.comic: 'Comic',
     PluginType.novel: 'Novel',
     PluginType.iptv: 'IPTV',
+    PluginType.bilingual: 'Song ngữ',
   };
 
   @override
@@ -493,9 +494,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       }
     }
 
+    final showAppBarSourceSwitcher =
+        activePlugin != null && !AdaptiveScaffoldScope.hasRailSwitcher(context);
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Claw Media'),
+        centerTitle: false,
+        titleSpacing: showAppBarSourceSwitcher ? 12 : null,
+        title: showAppBarSourceSwitcher
+            ? _ActiveSourceHeader(
+                pillKey: const Key('home-active-source-header'),
+                plugin: activePlugin,
+                typeLabel: _typeLabelFor(activePlugin.type),
+                onTap: () => _openSourceSelector(
+                  allPlugins.isEmpty ? [activePlugin] : allPlugins,
+                  activePlugin,
+                ),
+              )
+            : const Text('Claw Media'),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -510,17 +526,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           setState(() => _updateBannerDismissed = true),
                     ),
               orElse: () => const SizedBox.shrink(),
-            ),
-          if (activePlugin != null &&
-              !AdaptiveScaffoldScope.hasRailSwitcher(context))
-            _ActiveSourceHeader(
-              pillKey: const Key('home-active-source-header'),
-              plugin: activePlugin,
-              typeLabel: _typeLabelFor(activePlugin.type),
-              onTap: () => _openSourceSelector(
-                allPlugins.isEmpty ? [activePlugin] : allPlugins,
-                activePlugin,
-              ),
             ),
           if (showCategoryChips)
             SingleChildScrollView(
@@ -885,70 +890,67 @@ class _ActiveSourceHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Material(
-          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
-          shape: StadiumBorder(
-            side: BorderSide(
-              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-            ),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Material(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
           ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: pillKey,
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, 5, 10, 5),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  PluginLogoAvatar(
-                    iconUrl: plugin.iconUrl,
-                    type: plugin.type,
-                    size: 24,
-                    borderRadius: 12,
-                    highlighted: true,
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      plugin.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: pillKey,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(6, 5, 10, 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PluginLogoAvatar(
+                  iconUrl: plugin.iconUrl,
+                  type: plugin.type,
+                  size: 24,
+                  borderRadius: 12,
+                  highlighted: true,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    plugin.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      typeLabel,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSecondaryContainer,
-                        fontWeight: FontWeight.w700,
-                      ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    typeLabel,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSecondaryContainer,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.expand_more,
-                    size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.expand_more,
+                  size: 16,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ],
             ),
           ),
         ),

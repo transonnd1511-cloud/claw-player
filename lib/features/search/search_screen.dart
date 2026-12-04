@@ -468,6 +468,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       'comic' => Icons.menu_book_outlined,
       'novel' => Icons.auto_stories_outlined,
       'iptv' => Icons.live_tv_outlined,
+      'bilingual' => Icons.translate,
       _ => Icons.extension_outlined,
     };
   }
@@ -482,6 +483,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         return 'Novel';
       case PluginType.iptv:
         return 'IPTV';
+      case PluginType.bilingual:
+        return 'Song ngữ';
     }
   }
 }

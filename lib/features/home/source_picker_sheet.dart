@@ -12,6 +12,7 @@ const Map<PluginType, String> _pluginTypeLabels = {
   PluginType.comic: 'Comic',
   PluginType.novel: 'Novel',
   PluginType.iptv: 'IPTV',
+  PluginType.bilingual: 'Song ngữ',
 };
 
 PluginType _parsePluginType(String raw) {

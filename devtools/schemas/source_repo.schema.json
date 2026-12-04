@@ -72,7 +72,8 @@
             "movie",
             "comic",
             "novel",
-            "iptv"
+            "iptv",
+            "bilingual"
           ],
           "description": "Media category handled by this plugin."
         },

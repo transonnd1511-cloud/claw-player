@@ -28,6 +28,8 @@ class PluginLogoAvatar extends StatelessWidget {
         return Icons.auto_stories_outlined;
       case 'iptv':
         return Icons.live_tv_outlined;
+      case 'bilingual':
+        return Icons.translate;
       default:
         return Icons.extension_outlined;
     }
