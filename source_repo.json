@@ -50,6 +50,7 @@
       "name": "TED Talks (Anh - Việt)",
       "type": "bilingual",
       "version": "1.0.0",
+      "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/ted.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/ted.js",
       "config": {
@@ -62,6 +63,7 @@
       "name": "Toomva (Học Tiếng Anh)",
       "type": "bilingual",
       "version": "1.0.0",
+      "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/toomva.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/toomva.js",
       "config": {
