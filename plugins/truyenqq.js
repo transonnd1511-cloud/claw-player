@@ -63,9 +63,18 @@ async function fetchHtml(url) {
   return typeof res.body === 'string' ? res.body : String(res.body || '');
 }
 
+function posterHeaders() {
+  const { userAgent, referer } = getConfig();
+  return {
+    'User-Agent': userAgent,
+    Referer: referer,
+  };
+}
+
 function parseListHtml(html, baseUrl) {
   const items = [];
   const seen = Object.create(null);
+  const imgHeaders = posterHeaders();
 
   // Primary: parse HTML <ul class="list_grid grid"><li>...</li></ul> cards
   const liRegex = /<li[^>]*>([\s\S]*?)<\/li>/gi;
@@ -99,6 +108,7 @@ function parseListHtml(html, baseUrl) {
       id,
       title,
       posterUrl: posterUrl || null,
+      posterHeaders: imgHeaders,
       subtitle: subtitle || null,
       type: 'comic',
       badge: 'QQ',
@@ -118,6 +128,7 @@ function parseListHtml(html, baseUrl) {
         id,
         title: cleanText(m[2]),
         posterUrl: normalizeUrl(m[3], baseUrl),
+        posterHeaders: imgHeaders,
         subtitle: null,
         type: 'comic',
         badge: 'QQ',
@@ -235,6 +246,7 @@ async function search(query, page = 1) {
 
   const items = [];
   const seen = Object.create(null);
+  const imgHeaders = posterHeaders();
   const liRegex = /<li[^>]*>([\s\S]*?)<\/li>/gi;
   let m;
   while ((m = liRegex.exec(html)) !== null) {
@@ -257,6 +269,7 @@ async function search(query, page = 1) {
       id,
       title,
       posterUrl: posterUrl || null,
+      posterHeaders: imgHeaders,
       subtitle: subtitle || null,
       type: 'comic',
       badge: 'QQ',
@@ -321,6 +334,7 @@ async function getDetail(id) {
     id: slug,
     title,
     posterUrl,
+    posterHeaders: posterHeaders(),
     author: null,
     description,
     tags,
