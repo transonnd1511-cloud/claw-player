@@ -484,6 +484,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
     final showAppBarSourceSwitcher =
         activePlugin != null && !AdaptiveScaffoldScope.hasRailSwitcher(context);
+    final showHomeVersionBadge =
+        DeviceLayout.resolve(context) == DeviceLayoutMode.mobile;
     final groupCatalog = ref.watch(sourceGroupCatalogProvider);
     final appVersion =
         ref.watch(appVersionProvider).valueOrNull ?? fallbackAppVersion;
@@ -505,25 +507,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               )
             : const Text('Claw Media'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Center(
-              child: Text(
-                'v$appVersion',
-                key: const Key('home-version-badge'),
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      fontSize: 11,
-                      letterSpacing: 0.2,
-                      color: Theme.of(context)
-                          .colorScheme
-                          .onSurfaceVariant
-                          .withValues(alpha: 0.55),
+        actions: showHomeVersionBadge
+            ? [
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Center(
+                    child: Text(
+                      'v$appVersion',
+                      key: const Key('home-version-badge'),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            fontSize: 11,
+                            letterSpacing: 0.2,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant
+                                .withValues(alpha: 0.55),
+                          ),
                     ),
-              ),
-            ),
-          ),
-        ],
+                  ),
+                ),
+              ]
+            : null,
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
