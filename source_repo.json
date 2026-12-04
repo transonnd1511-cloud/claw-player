@@ -52,7 +52,7 @@
       "id": "truyenqq-comic",
       "name": "TruyenQQ",
       "type": "comic",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/truyenqq.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/truyenqq.js",
