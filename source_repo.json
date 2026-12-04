@@ -44,6 +44,29 @@
       "format": "m3u",
       "entryUrl": "https://raw.githubusercontent.com/khanh71/All-In-One-IPTV/main/http-iptv.m3u",
       "config": {}
+    },
+    {
+      "id": "ted-talks-bilingual",
+      "name": "TED Talks (Anh - Việt)",
+      "type": "movie",
+      "version": "1.0.0",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/ted.js",
+      "config": {
+        "graphqlUrl": "https://gql.ted.com/graphql",
+        "lang": "vi"
+      }
+    },
+    {
+      "id": "toomva-bilingual",
+      "name": "Toomva (Học Tiếng Anh)",
+      "type": "movie",
+      "version": "1.0.0",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/toomva.js",
+      "config": {
+        "baseUrl": "https://toomva.com"
+      }
     }
   ]
 }
