@@ -12,6 +12,7 @@ import 'package:claw_media/features/reader/novel_reader_screen.dart';
 import 'package:claw_media/features/repositories/repositories_screen.dart';
 import 'package:claw_media/features/search/search_screen.dart';
 import 'package:claw_media/features/settings/settings_screen.dart';
+import 'package:claw_media/features/sports/sports_detail_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/adaptive_ui/plugin_logo_avatar.dart';
@@ -102,6 +103,23 @@ GoRouter createAppRouter({String initialLocation = '/home'}) {
           final pluginId =
               rawPluginId != null && rawPluginId.isNotEmpty ? rawPluginId : null;
           return PlaygroundScreen(initialPluginId: pluginId);
+        },
+      ),
+      GoRoute(
+        path: '/sports/:pluginId/:itemId',
+        builder: (context, state) {
+          final pluginId = state.pathParameters['pluginId'] ?? '';
+          final itemId = Uri.decodeComponent(
+            state.pathParameters['itemId'] ?? '',
+          );
+          final title = state.uri.queryParameters['title'];
+          final posterUrl = state.uri.queryParameters['posterUrl'];
+          return SportsDetailScreen(
+            pluginId: pluginId,
+            itemId: itemId,
+            title: title,
+            posterUrl: posterUrl,
+          );
         },
       ),
       GoRoute(

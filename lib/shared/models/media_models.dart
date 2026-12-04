@@ -9,6 +9,7 @@ class MediaItem {
     required this.title,
     this.posterUrl,
     this.posterHeaders = const {},
+    this.secondaryPosterUrl,
     this.subtitle,
     this.type,
     this.rating,
@@ -24,6 +25,8 @@ class MediaItem {
       title: requireString(json, 'title', prefix: prefix),
       posterUrl: optionalString(json, 'posterUrl', prefix: prefix),
       posterHeaders: optionalStringMap(json, 'posterHeaders', prefix: prefix),
+      secondaryPosterUrl:
+          optionalString(json, 'secondaryPosterUrl', prefix: prefix),
       subtitle: optionalString(json, 'subtitle', prefix: prefix),
       type: optionalString(json, 'type', prefix: prefix),
       rating: optionalDouble(json, 'rating', prefix: prefix),
@@ -36,6 +39,7 @@ class MediaItem {
   final String title;
   final String? posterUrl;
   final Map<String, String> posterHeaders;
+  final String? secondaryPosterUrl;
   final String? subtitle;
   final String? type;
   final double? rating;
@@ -47,6 +51,8 @@ class MediaItem {
         'title': title,
         if (posterUrl != null) 'posterUrl': posterUrl,
         if (posterHeaders.isNotEmpty) 'posterHeaders': posterHeaders,
+        if (secondaryPosterUrl != null)
+          'secondaryPosterUrl': secondaryPosterUrl,
         if (subtitle != null) 'subtitle': subtitle,
         if (type != null) 'type': type,
         if (rating != null) 'rating': rating,

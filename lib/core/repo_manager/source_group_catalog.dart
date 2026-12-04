@@ -27,6 +27,7 @@ class SourceGroupCatalog {
     'novel': 'Novel',
     'iptv': 'IPTV',
     'bilingual': 'Song ngữ',
+    'sports': 'Thể thao',
   };
 
   factory SourceGroupCatalog.fromRepositories(List<Repository> repositories) {

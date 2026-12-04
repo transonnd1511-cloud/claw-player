@@ -104,7 +104,8 @@
             "comic",
             "novel",
             "iptv",
-            "bilingual"
+            "bilingual",
+            "sports"
           ],
           "description": "Core media category/player engine handled by this plugin."
         },

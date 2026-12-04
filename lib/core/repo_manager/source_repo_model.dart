@@ -3,7 +3,7 @@ import '../../shared/models/schema_validation_exception.dart';
 
 export '../../shared/models/schema_validation_exception.dart';
 
-enum PluginType { movie, comic, novel, iptv, bilingual }
+enum PluginType { movie, comic, novel, iptv, bilingual, sports }
 
 enum PluginFormat { js, m3u, json }
 

@@ -185,7 +185,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final encodedId = Uri.encodeComponent(hit.id);
     switch (hit.plugin.type) {
       case 'movie':
+      case 'bilingual':
         router.push('/movie/${hit.plugin.pluginId}/$encodedId');
+        break;
+      case 'sports':
+        router.push('/sports/${hit.plugin.pluginId}/$encodedId');
         break;
       case 'iptv':
         router.push('/iptv/${hit.plugin.pluginId}');
@@ -482,6 +486,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       'novel' => Icons.auto_stories_outlined,
       'iptv' => Icons.live_tv_outlined,
       'bilingual' => Icons.translate,
+      'sports' => Icons.sports_soccer,
       _ => Icons.extension_outlined,
     };
   }

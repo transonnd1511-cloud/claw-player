@@ -30,6 +30,8 @@ class PluginLogoAvatar extends StatelessWidget {
         return Icons.live_tv_outlined;
       case 'bilingual':
         return Icons.translate;
+      case 'sports':
+        return Icons.sports_soccer;
       default:
         return Icons.extension_outlined;
     }

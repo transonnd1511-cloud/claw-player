@@ -7,6 +7,7 @@ import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/home/home_sections_view.dart';
 import 'package:claw_media/features/home/source_picker_sheet.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
+import 'package:claw_media/features/sports/sports_matches_view.dart';
 import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/adaptive_ui/plugin_logo_avatar.dart';
@@ -165,9 +166,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         final categoriesFuture = repo
             .getCategories(plugin.pluginId)
             .catchError((_) => const <MediaCategory>[]);
-        final sectionsFuture = repo
-            .getHomeSections(plugin.pluginId)
-            .catchError((_) => const <MediaSection>[]);
+        final sectionsFuture = plugin.type == PluginType.sports.name
+            ? Future.value(const <MediaSection>[])
+            : repo
+                .getHomeSections(plugin.pluginId)
+                .catchError((_) => const <MediaSection>[]);
 
         final categories = await categoriesFuture;
         final sections = await sectionsFuture;
@@ -464,6 +467,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final showCategoryChips = activePlugin != null &&
         !isSwitchingPlugin &&
         activePlugin.type != PluginType.iptv.name &&
+        activePlugin.type != PluginType.sports.name &&
         (_sections.isNotEmpty || _categories.isNotEmpty);
 
     final hasMoreCategories = _categories.length > 7;
@@ -615,6 +619,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
                 if (plugin.type == PluginType.iptv.name) {
                   return _buildIptvBrowser(plugin);
+                }
+
+                if (plugin.type == PluginType.sports.name) {
+                  return SportsMatchesView(
+                    pluginId: plugin.pluginId,
+                    items: _items,
+                    categories: _categories,
+                    selectedCategoryId: _selectedCategoryId,
+                    hasNext: _hasNext,
+                    isLoadingMore: _isLoadingMore,
+                    onSelectCategory: (categoryId) =>
+                        _selectCategoryId(plugin, categoryId),
+                    onLoadMore: () => _loadMore(plugin),
+                    onOpenMatch: (item) => _navigate(
+                      buildMediaDetailRoute(plugin.pluginId, item.id, 'sports'),
+                    ),
+                  );
                 }
 
                 if (_sections.isNotEmpty &&

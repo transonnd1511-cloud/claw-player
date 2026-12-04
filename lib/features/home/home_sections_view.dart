@@ -13,6 +13,7 @@ String buildMediaDetailRoute(String pluginId, String itemId, String type) {
   final encodedId = Uri.encodeComponent(itemId);
   return switch (type) {
     'movie' || 'bilingual' => '/movie/$pluginId/$encodedId',
+    'sports' => '/sports/$pluginId/$encodedId',
     'iptv' => '/iptv/$pluginId',
     'novel' => '/reader/$pluginId/$encodedId?mediaType=novel',
     _ => '/reader/$pluginId/$encodedId',
@@ -24,6 +25,7 @@ IconData mediaFallbackIconForType(String type) {
   return switch (type) {
     'movie' => Icons.movie_outlined,
     'bilingual' => Icons.translate,
+    'sports' => Icons.sports_soccer,
     'novel' => Icons.auto_stories_outlined,
     'iptv' => Icons.live_tv_outlined,
     _ => Icons.menu_book_outlined,
