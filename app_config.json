@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.2",
+    "latestVersion": "1.0.3",
     "minSupportedVersion": "1.0.0",
-    "changelog": "In-app Android APK auto-downloader & installer, resume update check, and cache-busted config fetch.",
+    "changelog": "Dual bilingual subtitles (Dual CC), CC Auto/Import layout, bilingual plugin category (Song ngữ), top-left Home source switcher, and subtle bottom-left app version badge.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.2/claw-media-v1.0.2.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.2/claw-media-v1.0.2.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.3/claw-media-v1.0.3.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.3/claw-media-v1.0.3.apk"
     }
   }
 }
