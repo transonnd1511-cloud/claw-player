@@ -5,6 +5,7 @@
   "author": "transonnd1511-cloud",
   "lockVersion": true,
   "isExtended": true,
+  "accessCode": "7890",
   "sourceUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo_2.json",
   "plugins": [
     {
