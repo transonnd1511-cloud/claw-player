@@ -35,6 +35,20 @@
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "referer": "https://sayhentai.cx/"
       }
+    },
+    {
+      "id": "misskon",
+      "name": "MissKon",
+      "type": "comic",
+      "version": "1.0.0",
+      "iconUrl": "https://misskon.com/favicon.ico",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/misskon_plugin.js",
+      "config": {
+        "baseUrl": "https://misskon.com",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "referer": "https://misskon.com/"
+      }
     }
   ]
 }
