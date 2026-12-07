@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "repoId": "claw-missav-repo-2",
-  "repoName": "Claw MissAV Sources 2",
+  "repoId": "claw-extended-sources",
+  "repoName": "Claw Extended Sources",
   "author": "transonnd1511-cloud",
   "lockVersion": true,
   "isExtended": true,
