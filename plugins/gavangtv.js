@@ -35,12 +35,12 @@ async function fetchJson(url) {
   return typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
 }
 
-function todayIsoDate() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+function isoDateOffset(daysOffset) {
+  const d = new Date(Date.now() + daysOffset * 86400 * 1000);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 function formatKickoff(unixSeconds) {
@@ -54,11 +54,28 @@ function formatKickoff(unixSeconds) {
   return `${hh}:${mm} ${dd}/${mo}`;
 }
 
-function isLiveStatus(status, statusName) {
-  const s = Number(status);
-  if (s >= 2 && s <= 7) return true;
-  const name = String(statusName || '').toUpperCase();
-  return name === '1H' || name === '2H' || name === 'HT' || name === 'ET' || name === 'LIVE';
+function classifyStatus(detail) {
+  const statusId = Number(detail.status_id != null ? detail.status_id : detail.status);
+  const statusName = String(detail.status_name || '').toUpperCase();
+
+  if (
+    (statusId >= 2 && statusId <= 7) ||
+    statusName === '1H' ||
+    statusName === '2H' ||
+    statusName === 'HT' ||
+    statusName === 'ET' ||
+    statusName === 'PEN' ||
+    statusName === 'LIVE'
+  ) {
+    return 'live';
+  }
+  if (statusId === 8 || statusName === 'FT' || Boolean(detail.finished)) {
+    return 'finished';
+  }
+  if (statusId === 1 || statusName === 'NS') {
+    return 'upcoming';
+  }
+  return 'other'; // PS (9), INT (10), Cut in half (11), TBD (13), etc.
 }
 
 function mapMatchItem(detail) {
@@ -67,18 +84,23 @@ function mapMatchItem(detail) {
   const comp = detail.competition || {};
   const homeName = String(home.name || 'Home');
   const awayName = String(away.name || 'Away');
-  const statusCode = detail.status_id != null ? detail.status_id : detail.status;
-  const live = isLiveStatus(statusCode, detail.status_name);
-  const finished = Boolean(detail.finished) || Number(statusCode) === 8;
+  const bucket = classifyStatus(detail);
 
   const hScore = Array.isArray(detail.home_scores) ? detail.home_scores[0] : 0;
   const aScore = Array.isArray(detail.away_scores) ? detail.away_scores[0] : 0;
-  const scoreText = live || finished ? `${hScore ?? 0} - ${aScore ?? 0}` : formatKickoff(detail.match_time);
-  const statusLabel = live
-    ? `LIVE ${detail.status_name || ''}`.trim()
-    : finished
-      ? 'FT'
-      : 'Sắp đá';
+  const scoreText =
+    bucket === 'live' || bucket === 'finished'
+      ? `${hScore ?? 0} - ${aScore ?? 0}`
+      : formatKickoff(detail.match_time);
+
+  const statusLabel =
+    bucket === 'live'
+      ? `LIVE ${detail.status_name || ''}`.trim()
+      : bucket === 'finished'
+        ? 'FT'
+        : bucket === 'upcoming'
+          ? 'Sắp đá'
+          : String(detail.status_name || 'Hoãn');
   const compName = comp.name ? String(comp.name) : '';
 
   return {
@@ -88,9 +110,11 @@ function mapMatchItem(detail) {
     secondaryPosterUrl: away.logo || null,
     subtitle: [statusLabel, scoreText, compName].filter(Boolean).join(' • '),
     type: 'sports',
-    badge: live ? 'LIVE' : (detail.status_name ? String(detail.status_name) : 'FOOTBALL'),
-    _isLive: live,
-    _isFinished: finished,
+    badge:
+      bucket === 'live'
+        ? 'LIVE'
+        : (detail.status_name ? String(detail.status_name) : 'FOOTBALL'),
+    _bucket: bucket,
     _matchTime: Number(detail.match_time || 0),
     _sort: Number(comp.sort || 999),
   };
@@ -108,24 +132,41 @@ function stripInternal(item) {
   };
 }
 
-async function loadMatches() {
+async function fetchDayMatches(dateStr) {
   const { apiBase } = getConfig();
-  const dateStr = todayIsoDate();
   const raw = await fetchJson(
     `${apiBase}/v1/match-list?date=${encodeURIComponent(dateStr)}&sport_id=1`
   );
-  const list = Array.isArray(raw)
+  return Array.isArray(raw)
     ? raw
     : (raw && Array.isArray(raw.data) ? raw.data : []);
+}
 
-  const mapped = list
-    .filter((m) => m && m.uuid && m.home_team && m.away_team)
-    .map(mapMatchItem);
+async function loadMatches() {
+  const dates = [isoDateOffset(0), isoDateOffset(-1)];
+  const settled = await Promise.allSettled(dates.map(fetchDayMatches));
+
+  const byUuid = Object.create(null);
+  for (const res of settled) {
+    if (res.status !== 'fulfilled') continue;
+    for (const m of res.value) {
+      if (!m || !m.uuid || !m.home_team || !m.away_team) continue;
+      if (!byUuid[m.uuid]) {
+        byUuid[m.uuid] = m;
+      }
+    }
+  }
+
+  const bucketRank = { live: 0, upcoming: 1, finished: 2, other: 3 };
+  const mapped = Object.keys(byUuid).map((id) => mapMatchItem(byUuid[id]));
 
   mapped.sort((a, b) => {
-    if (a._isLive !== b._isLive) return a._isLive ? -1 : 1;
-    if (a._isFinished !== b._isFinished) return a._isFinished ? 1 : -1;
-    if (a._sort !== b._sort) return a._sort - b._sort;
+    const ra = bucketRank[a._bucket];
+    const rb = bucketRank[b._bucket];
+    if (ra !== rb) return ra - rb;
+    if (a._bucket === 'finished') {
+      return b._matchTime - a._matchTime;
+    }
     return a._matchTime - b._matchTime;
   });
 
@@ -137,14 +178,15 @@ async function getCategories() {
     { id: 'all', name: 'Tất cả trận' },
     { id: 'live', name: 'Đang trực tiếp' },
     { id: 'upcoming', name: 'Sắp diễn ra' },
+    { id: 'finished', name: 'Đã kết thúc' },
   ];
 }
 
 async function getHomeSections() {
   Claw.log('info', 'GaVangTV getHomeSections');
   const matches = await loadMatches();
-  const live = matches.filter((m) => m._isLive).map(stripInternal);
-  const upcoming = matches.filter((m) => !m._isLive && !m._isFinished).map(stripInternal);
+  const live = matches.filter((m) => m._bucket === 'live').map(stripInternal);
+  const upcoming = matches.filter((m) => m._bucket === 'upcoming').map(stripInternal);
   const all = matches.map(stripInternal);
 
   const sections = [];
@@ -181,14 +223,16 @@ async function getHomeSections() {
 
 async function getHome(page = 1, categoryId = null) {
   const pageNum = Math.max(1, Number(page) || 1);
-  const pageSize = 24;
+  const pageSize = 40;
   const matches = await loadMatches();
   const cat = String(categoryId || 'all').trim();
   let filtered = matches;
   if (cat === 'live') {
-    filtered = matches.filter((m) => m._isLive);
+    filtered = matches.filter((m) => m._bucket === 'live');
   } else if (cat === 'upcoming') {
-    filtered = matches.filter((m) => !m._isLive && !m._isFinished);
+    filtered = matches.filter((m) => m._bucket === 'upcoming');
+  } else if (cat === 'finished') {
+    filtered = matches.filter((m) => m._bucket === 'finished');
   }
   const start = (pageNum - 1) * pageSize;
   const slice = filtered.slice(start, start + pageSize).map(stripInternal);
@@ -200,7 +244,7 @@ async function getHome(page = 1, categoryId = null) {
 
 async function search(query, page = 1) {
   const pageNum = Math.max(1, Number(page) || 1);
-  const pageSize = 24;
+  const pageSize = 30;
   const q = String(query || '').trim().toLowerCase();
   if (!q) {
     return { items: [], hasNextPage: false };
