@@ -26,14 +26,14 @@
       "id": "sayhentai",
       "name": "SayHentai",
       "type": "comic",
-      "version": "1.0.2",
-      "iconUrl": "https://sayhentai.cx/favicon-32x32.png",
+      "version": "1.0.3",
+      "iconUrl": "https://sayhentai.world/favicon-32x32.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/sayhentai_plugin.js",
       "config": {
-        "baseUrl": "https://sayhentai.cx",
+        "baseUrl": "https://sayhentai.vc",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "referer": "https://sayhentai.cx/"
+        "referer": "https://sayhentai.vc/"
       }
     },
     {
