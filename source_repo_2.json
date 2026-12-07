@@ -40,7 +40,7 @@
       "id": "misskon",
       "name": "MissKon",
       "type": "comic",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "iconUrl": "https://misskon.com/favicon.ico",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/misskon_plugin.js",

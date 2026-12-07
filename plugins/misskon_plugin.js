@@ -310,15 +310,66 @@ async function getDetail(id) {
     }
   }
 
+  const entryMatch = html.match(
+    /<div[^>]*class="[^"]*\bentry\b[^"]*"[^>]*>([\s\S]*?)<\/div><!--\s*\.entry\s*\/-->/i
+  );
+  const entryHtml = entryMatch ? entryMatch[1] : '';
+
+  const downloadLinks = [];
+  const seenUrls = Object.create(null);
+  if (entryHtml) {
+    const linkRegex = /<a[^>]+href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    let lm;
+    while ((lm = linkRegex.exec(entryHtml)) !== null) {
+      const href = lm[1].trim();
+      const rawLabel = cleanText(lm[2]);
+      if (!href || seenUrls[href]) continue;
+      if (href.indexOf('misskon.com') !== -1) continue;
+
+      const isDownloadLink =
+        /download\s*link/i.test(rawLabel) ||
+        /(?:ouo\.io|mediafire\.com|terabox|1024terabox|mega\.nz|drive\.google\.com|pixeldrain\.com|gofile\.io|katfile|turbobit|rapidgator)/i.test(
+          href
+        );
+      if (!isDownloadLink) continue;
+
+      const label =
+        rawLabel.replace(/^download\s*link\s*:\s*/i, '').trim() || 'Download';
+      downloadLinks.push({ label, url: href });
+      seenUrls[href] = true;
+    }
+  }
+
+  let description = '';
+  if (entryHtml) {
+    const infoLines = [];
+    const lineSrc = entryHtml
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>/gi, '\n')
+      .replace(/<[^>]*>/g, ' ');
+    for (const rawLine of lineSrc.split('\n')) {
+      const line = cleanText(rawLine);
+      if (
+        /^(?:Album title|Model|Number of items|File size|Dimensions|Password unrar)\s*:/i.test(
+          line
+        )
+      ) {
+        infoLines.push(line);
+      }
+    }
+    description = infoLines.join('\n');
+  }
+
   return {
     id: slug,
     title,
     posterUrl,
     author: null,
-    description: '',
+    description,
     tags,
     servers: [],
     chapters,
+    downloadLinks,
   };
 }
 
