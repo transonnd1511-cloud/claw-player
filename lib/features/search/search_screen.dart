@@ -374,18 +374,28 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
 
     final mode = DeviceLayout.resolve(context);
-    final maxExtent = mode == DeviceLayoutMode.tv ? 220.0 : 175.0;
+    final horizontalPadding = DeviceLayout.horizontalPadding(context);
+    final maxExtent = switch (mode) {
+      DeviceLayoutMode.tv => 168.0,
+      DeviceLayoutMode.desktop => 156.0,
+      DeviceLayoutMode.mobile => 132.0,
+    };
 
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            12,
+            horizontalPadding,
+            16,
+          ),
           sliver: SliverGrid(
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: maxExtent,
-              childAspectRatio: 0.62,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
+              childAspectRatio: 0.65,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
             ),
             delegate: SliverChildBuilderDelegate(
               (context, index) {

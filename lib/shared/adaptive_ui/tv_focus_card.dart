@@ -13,7 +13,7 @@ class TvFocusCard extends StatefulWidget {
     this.onLongPress,
     this.focusNode,
     this.autofocus = false,
-    this.borderRadius = const BorderRadius.all(Radius.circular(12)),
+    this.borderRadius = const BorderRadius.all(Radius.circular(10)),
     this.padding,
   });
 

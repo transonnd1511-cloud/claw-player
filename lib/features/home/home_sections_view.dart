@@ -94,6 +94,7 @@ class HomeSectionsView extends ConsumerWidget {
     final fallbackIcon = mediaFallbackIconForType(selectedType.name);
 
     return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.only(bottom: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -123,6 +124,8 @@ class HomeSectionsView extends ConsumerWidget {
                   subtitle: _formatContinueSubtitle(entry),
                   posterUrl: entry.posterUrl,
                   fallbackIcon: mediaFallbackIconForType(entry.type),
+                  showPlayOverlay: true,
+                  progress: entry.positionSeconds > 0 ? 0.42 : null,
                   onTap: () => onNavigate(
                     buildMediaDetailRoute(
                       entry.pluginId,
@@ -240,80 +243,96 @@ class _HeroBanner extends StatelessWidget {
     final hasSubtitle =
         item.subtitle != null && item.subtitle!.trim().isNotEmpty;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(horizontalPadding, 12, horizontalPadding, 8),
-      child: TvFocusCard(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 520;
-            final bannerHeight = isTv ? 260.0 : (isWide ? 220.0 : 210.0);
+    return TvFocusCard(
+      borderRadius: BorderRadius.zero,
+      onTap: onTap,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 520;
+          final bannerHeight = isTv ? 300.0 : (isWide ? 276.0 : 284.0);
 
-            return SizedBox(
-              height: bannerHeight,
-              width: double.infinity,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (item.posterUrl != null &&
-                        item.posterUrl!.trim().isNotEmpty)
-                      Image.network(
-                        item.posterUrl!,
-                        headers: item.posterHeaders.isEmpty
-                            ? null
-                            : item.posterHeaders,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) =>
-                            _HeroBackdropFallback(icon: fallbackIcon),
-                      )
-                    else
-                      _HeroBackdropFallback(icon: fallbackIcon),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: isWide
-                              ? Alignment.centerLeft
-                              : Alignment.topCenter,
-                          end: isWide
-                              ? Alignment.centerRight
-                              : Alignment.bottomCenter,
-                          colors: [
-                            Colors.black.withValues(alpha: isWide ? 0.88 : 0.2),
-                            Colors.black.withValues(alpha: 0.72),
-                            Colors.black.withValues(alpha: 0.92),
-                          ],
-                          stops: const [0.0, 0.5, 1.0],
-                        ),
+          return SizedBox(
+            height: bannerHeight,
+            width: double.infinity,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (item.posterUrl != null &&
+                    item.posterUrl!.trim().isNotEmpty)
+                  Image.network(
+                    item.posterUrl!,
+                    headers: item.posterHeaders.isEmpty
+                        ? null
+                        : item.posterHeaders,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.topCenter,
+                    errorBuilder: (_, _, _) =>
+                        _HeroBackdropFallback(icon: fallbackIcon),
+                  )
+                else
+                  _HeroBackdropFallback(icon: fallbackIcon),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        theme.scaffoldBackgroundColor.withValues(alpha: 0.45),
+                        Colors.black.withValues(alpha: 0.22),
+                        theme.scaffoldBackgroundColor.withValues(alpha: 0.78),
+                        theme.scaffoldBackgroundColor,
+                      ],
+                      stops: const [0.0, 0.35, 0.74, 1.0],
+                    ),
+                  ),
+                ),
+                if (isWide)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          theme.scaffoldBackgroundColor.withValues(alpha: 0.88),
+                          Colors.transparent,
+                        ],
+                        stops: const [0.0, 0.65],
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          if (isWide &&
-                              item.posterUrl != null &&
-                              item.posterUrl!.trim().isNotEmpty) ...[
-                            AspectRatio(
-                              aspectRatio: 2 / 3,
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: Image.network(
-                                  item.posterUrl!,
-                                  headers: item.posterHeaders.isEmpty
-                                      ? null
-                                      : item.posterHeaders,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) =>
-                                      _HeroBackdropFallback(icon: fallbackIcon),
-                                ),
+                  ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPadding,
+                    16,
+                    horizontalPadding,
+                    16,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (isWide &&
+                          item.posterUrl != null &&
+                          item.posterUrl!.trim().isNotEmpty) ...[
+                        SizedBox(
+                          height: 168,
+                          child: AspectRatio(
+                            aspectRatio: 2 / 3,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.network(
+                                item.posterUrl!,
+                                headers: item.posterHeaders.isEmpty
+                                    ? null
+                                    : item.posterHeaders,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) =>
+                                    _HeroBackdropFallback(icon: fallbackIcon),
                               ),
                             ),
-                            const SizedBox(width: 16),
-                          ],
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                      ],
                           Expanded(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.end,
@@ -409,11 +428,38 @@ class _HeroBanner extends StatelessWidget {
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 10),
-                                FilledButton.icon(
-                                  onPressed: onTap,
-                                  icon: const Icon(Icons.play_arrow_rounded),
-                                  label: const Text('Xem ngay'),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  children: [
+                                    FilledButton.icon(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: const Color(0xFFF8FAFC),
+                                        foregroundColor: const Color(0xFF0B0F17),
+                                      ),
+                                      onPressed: onTap,
+                                      icon: const Icon(Icons.play_arrow_rounded),
+                                      label: const Text('Xem ngay'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        backgroundColor:
+                                            Colors.white.withValues(alpha: 0.12),
+                                        foregroundColor: Colors.white,
+                                        side: BorderSide(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.28),
+                                        ),
+                                      ),
+                                      onPressed: onTap,
+                                      icon: const Icon(
+                                        Icons.info_outline_rounded,
+                                        size: 17,
+                                      ),
+                                      label: const Text('Chi tiết'),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -423,12 +469,10 @@ class _HeroBanner extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
-            );
+              );
           },
         ),
-      ),
-    );
+      );
   }
 }
 
@@ -485,8 +529,8 @@ class _HorizontalCarouselSection extends StatelessWidget {
     final theme = Theme.of(context);
     final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
     final horizontalPadding = DeviceLayout.horizontalPadding(context);
-    final listHeight = isTv ? 268.0 : 232.0;
-    final cardWidth = isTv ? 168.0 : 138.0;
+    final listHeight = isTv ? 226.0 : 196.0;
+    final cardWidth = isTv ? 138.0 : 116.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -494,9 +538,9 @@ class _HorizontalCarouselSection extends StatelessWidget {
         Padding(
           padding: EdgeInsets.fromLTRB(
             horizontalPadding,
-            16,
-            horizontalPadding - 8,
-            8,
+            12,
+            horizontalPadding - 6,
+            6,
           ),
           child: Row(
             children: [
@@ -505,7 +549,8 @@ class _HorizontalCarouselSection extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -525,7 +570,7 @@ class _HorizontalCarouselSection extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
             itemCount: itemCount,
             itemBuilder: (context, index) => Padding(
-              padding: EdgeInsets.only(right: index < itemCount - 1 ? 12 : 0),
+              padding: EdgeInsets.only(right: index < itemCount - 1 ? 10 : 0),
               child: SizedBox(
                 width: cardWidth,
                 child: itemBuilder(context, index),
@@ -550,6 +595,8 @@ class MediaPosterCard extends StatelessWidget {
     this.badge,
     required this.fallbackIcon,
     this.autofocus = false,
+    this.showPlayOverlay = false,
+    this.progress,
     required this.onTap,
   });
 
@@ -561,6 +608,8 @@ class MediaPosterCard extends StatelessWidget {
   final String? badge;
   final IconData fallbackIcon;
   final bool autofocus;
+  final bool showPlayOverlay;
+  final double? progress;
   final VoidCallback onTap;
 
   @override
@@ -568,53 +617,55 @@ class MediaPosterCard extends StatelessWidget {
     final theme = Theme.of(context);
     return TvFocusCard(
       autofocus: autofocus,
+      borderRadius: BorderRadius.circular(8),
       onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: MediaPosterImage(
-                posterUrl: posterUrl,
-                headers: posterHeaders,
-                fallbackIcon: fallbackIcon,
-                rating: rating,
-                badge: badge,
-              ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: MediaPosterImage(
+              posterUrl: posterUrl,
+              headers: posterHeaders,
+              fallbackIcon: fallbackIcon,
+              rating: rating,
+              badge: badge,
+              borderRadius: BorderRadius.circular(8),
+              showPlayOverlay: showPlayOverlay,
+              progress: progress,
             ),
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 6, 2, 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 12,
+                    height: 1.22,
+                    fontWeight: FontWeight.w600,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+                if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 2),
                   Text(
-                    title,
-                    maxLines: 2,
+                    subtitle!,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10.5,
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

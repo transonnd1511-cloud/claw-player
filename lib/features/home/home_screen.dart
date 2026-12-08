@@ -11,6 +11,7 @@ import 'package:claw_media/features/sports/sports_matches_view.dart';
 import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/adaptive_ui/plugin_logo_avatar.dart';
+import 'package:claw_media/shared/adaptive_ui/skeleton_loader.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:flutter/services.dart';
@@ -494,6 +495,55 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final appVersion =
         ref.watch(appVersionProvider).valueOrNull ?? fallbackAppVersion;
 
+    final categoryBar = showCategoryChips
+        ? SizedBox(
+            height: 40,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.fromLTRB(
+                DeviceLayout.horizontalPadding(context),
+                0,
+                DeviceLayout.horizontalPadding(context),
+                8,
+              ),
+              child: Row(
+                children: [
+                  if (_sections.isNotEmpty) ...[
+                    ChoiceChip(
+                      label: const Text('Khám phá'),
+                      selected: _selectedCategoryId == _exploreCategoryId,
+                      onSelected: (_) =>
+                          _selectCategoryId(activePlugin, _exploreCategoryId),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  for (final cat in inlineCategories) ...[
+                    ChoiceChip(
+                      label: Text(cat.name),
+                      selected: _selectedCategoryId == cat.id,
+                      onSelected: (_) =>
+                          _selectCategoryId(activePlugin, cat.id),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (hasMoreCategories)
+                    ChoiceChip(
+                      key: const Key('home-genres-picker-chip'),
+                      label: Text(
+                        selectedExtraCategory != null
+                            ? '${selectedExtraCategory.name} \u25BE'
+                            : 'Thể loại \u25BE',
+                      ),
+                      selected: selectedExtraCategory != null,
+                      onSelected: (_) =>
+                          _openGenresPicker(activePlugin, extraCategories),
+                    ),
+                ],
+              ),
+            ),
+          )
+        : null;
+
     return Scaffold(
       appBar: AppBar(
         centerTitle: false,
@@ -537,6 +587,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             icon: const Icon(Icons.settings_outlined),
           ),
         ],
+        bottom: categoryBar == null
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(40),
+                child: categoryBar,
+              ),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -552,105 +608,92 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ),
               orElse: () => const SizedBox.shrink(),
             ),
-          if (showCategoryChips)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-              child: Row(
-                children: [
-                  if (_sections.isNotEmpty) ...[
-                    ChoiceChip(
-                      label: const Text('Khám phá'),
-                      selected: _selectedCategoryId == _exploreCategoryId,
-                      onSelected: (_) =>
-                          _selectCategoryId(activePlugin, _exploreCategoryId),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  for (final cat in inlineCategories) ...[
-                    ChoiceChip(
-                      label: Text(cat.name),
-                      selected: _selectedCategoryId == cat.id,
-                      onSelected: (_) =>
-                          _selectCategoryId(activePlugin, cat.id),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  if (hasMoreCategories)
-                    ChoiceChip(
-                      key: const Key('home-genres-picker-chip'),
-                      label: Text(
-                        selectedExtraCategory != null
-                            ? '${selectedExtraCategory.name} \u25BE'
-                            : 'Thể loại \u25BE',
-                      ),
-                      selected: selectedExtraCategory != null,
-                      onSelected: (_) =>
-                          _openGenresPicker(activePlugin, extraCategories),
-                    ),
-                ],
-              ),
-            ),
-          const Divider(height: 1),
           Expanded(
             child: activePluginAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const HomeSkeletonView(),
               error: (error, _) => Center(
-                child: Text('Failed to load sources: $error'),
+                child: Text('Không thể tải nguồn: $error'),
               ),
               data: (plugin) {
+                Widget content;
                 if (plugin == null) {
-                  return _EmptySourceState(onAddSource: _goToSources);
-                }
-
-                if (_isLoading || isSwitchingPlugin) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-
-                if (_error != null) {
-                  return _PluginErrorState(
-                    error: _error!,
-                    onRetry: () => _loadInitial(plugin),
-                    onOpenPlayground: () => _navigate(
-                      '/playground?pluginId=${Uri.encodeComponent(plugin.pluginId)}',
+                  content = KeyedSubtree(
+                    key: const ValueKey('home-empty-source'),
+                    child: _EmptySourceState(onAddSource: _goToSources),
+                  );
+                } else if (_isLoading || isSwitchingPlugin) {
+                  content = const HomeSkeletonView(
+                    key: ValueKey('home-skeleton'),
+                  );
+                } else if (_error != null) {
+                  content = KeyedSubtree(
+                    key: const ValueKey('home-error'),
+                    child: _PluginErrorState(
+                      error: _error!,
+                      onRetry: () => _loadInitial(plugin),
+                      onOpenPlayground: () => _navigate(
+                        '/playground?pluginId=${Uri.encodeComponent(plugin.pluginId)}',
+                      ),
                     ),
                   );
-                }
-
-                if (plugin.type == PluginType.iptv.name) {
-                  return _buildIptvBrowser(plugin);
-                }
-
-                if (plugin.type == PluginType.sports.name) {
-                  return SportsMatchesView(
-                    pluginId: plugin.pluginId,
-                    items: _items,
-                    categories: _categories,
-                    selectedCategoryId: _selectedCategoryId,
-                    hasNext: _hasNext,
-                    isLoadingMore: _isLoadingMore,
-                    onSelectCategory: (categoryId) =>
-                        _selectCategoryId(plugin, categoryId),
-                    onLoadMore: () => _loadMore(plugin),
-                    onOpenMatch: (item) => _navigate(
-                      buildMediaDetailRoute(plugin.pluginId, item.id, 'sports'),
+                } else if (plugin.type == PluginType.iptv.name) {
+                  content = KeyedSubtree(
+                    key: ValueKey('home-iptv-${plugin.pluginId}'),
+                    child: _buildIptvBrowser(plugin),
+                  );
+                } else if (plugin.type == PluginType.sports.name) {
+                  content = RefreshIndicator(
+                    key: ValueKey('home-sports-${plugin.pluginId}'),
+                    onRefresh: () => _loadInitial(plugin),
+                    child: SportsMatchesView(
+                      pluginId: plugin.pluginId,
+                      items: _items,
+                      categories: _categories,
+                      selectedCategoryId: _selectedCategoryId,
+                      hasNext: _hasNext,
+                      isLoadingMore: _isLoadingMore,
+                      onSelectCategory: (categoryId) =>
+                          _selectCategoryId(plugin, categoryId),
+                      onLoadMore: () => _loadMore(plugin),
+                      onOpenMatch: (item) => _navigate(
+                        buildMediaDetailRoute(
+                          plugin.pluginId,
+                          item.id,
+                          'sports',
+                        ),
+                      ),
                     ),
                   );
-                }
-
-                if (_sections.isNotEmpty &&
+                } else if (_sections.isNotEmpty &&
                     _selectedCategoryId == _exploreCategoryId) {
-                  return HomeSectionsView(
-                    activePlugin: plugin,
-                    selectedType: _parsePluginType(plugin.type),
-                    sections: _sections,
-                    onNavigate: _navigate,
-                    onSelectCategory: (categoryId) =>
-                        _selectCategoryId(plugin, categoryId),
+                  content = RefreshIndicator(
+                    key: ValueKey('home-sections-${plugin.pluginId}'),
+                    onRefresh: () => _loadInitial(plugin),
+                    child: HomeSectionsView(
+                      activePlugin: plugin,
+                      selectedType: _parsePluginType(plugin.type),
+                      sections: _sections,
+                      onNavigate: _navigate,
+                      onSelectCategory: (categoryId) =>
+                          _selectCategoryId(plugin, categoryId),
+                    ),
+                  );
+                } else {
+                  content = RefreshIndicator(
+                    key: ValueKey(
+                      'home-grid-${plugin.pluginId}-$_selectedCategoryId',
+                    ),
+                    onRefresh: () => _loadInitial(plugin),
+                    child: _buildMediaGrid(plugin),
                   );
                 }
 
-                return _buildMediaGrid(plugin);
+                return AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeIn,
+                  child: content,
+                );
               },
             ),
           ),
@@ -678,18 +721,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
 
     final mode = DeviceLayout.resolve(context);
-    final maxExtent = mode == DeviceLayoutMode.tv ? 220.0 : 175.0;
+    final horizontalPadding = DeviceLayout.horizontalPadding(context);
+    final maxExtent = switch (mode) {
+      DeviceLayoutMode.tv => 168.0,
+      DeviceLayoutMode.desktop => 156.0,
+      DeviceLayoutMode.mobile => 132.0,
+    };
 
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            12,
+            horizontalPadding,
+            16,
+          ),
           sliver: SliverGrid(
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: maxExtent,
-              childAspectRatio: 0.64,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
+              childAspectRatio: 0.65,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
             ),
             delegate: SliverChildBuilderDelegate(
               (context, index) {

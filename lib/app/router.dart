@@ -94,80 +94,96 @@ GoRouter createAppRouter({String initialLocation = '/home'}) {
       ),
       GoRoute(
         path: '/settings',
-        builder: (context, state) => const SettingsScreen(),
+        pageBuilder: (context, state) => _buildFadeSlidePage(
+          state: state,
+          child: const SettingsScreen(),
+        ),
       ),
       GoRoute(
         path: '/playground',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final rawPluginId = state.uri.queryParameters['pluginId'];
           final pluginId =
               rawPluginId != null && rawPluginId.isNotEmpty ? rawPluginId : null;
-          return PlaygroundScreen(initialPluginId: pluginId);
+          return _buildFadeSlidePage(
+            state: state,
+            child: PlaygroundScreen(initialPluginId: pluginId),
+          );
         },
       ),
       GoRoute(
         path: '/sports/:pluginId/:itemId',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final pluginId = state.pathParameters['pluginId'] ?? '';
           final itemId = Uri.decodeComponent(
             state.pathParameters['itemId'] ?? '',
           );
           final title = state.uri.queryParameters['title'];
           final posterUrl = state.uri.queryParameters['posterUrl'];
-          return SportsDetailScreen(
-            pluginId: pluginId,
-            itemId: itemId,
-            title: title,
-            posterUrl: posterUrl,
+          return _buildFadeSlidePage(
+            state: state,
+            child: SportsDetailScreen(
+              pluginId: pluginId,
+              itemId: itemId,
+              title: title,
+              posterUrl: posterUrl,
+            ),
           );
         },
       ),
       GoRoute(
         path: '/movie/:pluginId/:itemId',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final pluginId = state.pathParameters['pluginId'] ?? '';
           final itemId = Uri.decodeComponent(
             state.pathParameters['itemId'] ?? '',
           );
           final title = state.uri.queryParameters['title'];
           final posterUrl = state.uri.queryParameters['posterUrl'];
-          return MovieDetailScreen(
-            pluginId: pluginId,
-            itemId: itemId,
-            title: title,
-            posterUrl: posterUrl,
+          return _buildFadeSlidePage(
+            state: state,
+            child: MovieDetailScreen(
+              pluginId: pluginId,
+              itemId: itemId,
+              title: title,
+              posterUrl: posterUrl,
+            ),
           );
         },
       ),
       GoRoute(
         path: '/reader/comic',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final extra = state.extra;
-          if (extra is ComicReaderArgs) {
-            return ComicReaderScreen.fromArgs(extra);
-          }
-          return const _RoutePlaceholderScreen(
-            title: 'Comic Reader',
-            subtitle: 'No chapter arguments provided',
+          return _buildFadeSlidePage(
+            state: state,
+            child: extra is ComicReaderArgs
+                ? ComicReaderScreen.fromArgs(extra)
+                : const _RoutePlaceholderScreen(
+                    title: 'Comic Reader',
+                    subtitle: 'No chapter arguments provided',
+                  ),
           );
         },
       ),
       GoRoute(
         path: '/reader/novel',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final extra = state.extra;
-          if (extra is NovelReaderArgs) {
-            return NovelReaderScreen.fromArgs(extra);
-          }
-          return const _RoutePlaceholderScreen(
-            title: 'Novel Reader',
-            subtitle: 'No chapter arguments provided',
+          return _buildFadeSlidePage(
+            state: state,
+            child: extra is NovelReaderArgs
+                ? NovelReaderScreen.fromArgs(extra)
+                : const _RoutePlaceholderScreen(
+                    title: 'Novel Reader',
+                    subtitle: 'No chapter arguments provided',
+                  ),
           );
         },
       ),
       GoRoute(
         path: '/reader/:pluginId/:itemId',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final pluginId = state.pathParameters['pluginId'] ?? '';
           final itemId = Uri.decodeComponent(
             state.pathParameters['itemId'] ?? '',
@@ -175,36 +191,73 @@ GoRouter createAppRouter({String initialLocation = '/home'}) {
           final title = state.uri.queryParameters['title'];
           final posterUrl = state.uri.queryParameters['posterUrl'];
           final mediaType = state.uri.queryParameters['mediaType'];
-          return MediaReaderDetailScreen(
-            pluginId: pluginId,
-            itemId: itemId,
-            title: title,
-            posterUrl: posterUrl,
-            mediaType: mediaType,
+          return _buildFadeSlidePage(
+            state: state,
+            child: MediaReaderDetailScreen(
+              pluginId: pluginId,
+              itemId: itemId,
+              title: title,
+              posterUrl: posterUrl,
+              mediaType: mediaType,
+            ),
           );
         },
       ),
       GoRoute(
         path: '/iptv/:pluginId',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final pluginId = state.pathParameters['pluginId'] ?? '';
-          return IptvScreen(pluginId: pluginId);
+          return _buildFadeSlidePage(
+            state: state,
+            child: IptvScreen(pluginId: pluginId),
+          );
         },
       ),
       GoRoute(
         path: '/player',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final extra = state.extra;
-          if (extra is VideoPlayerArgs) {
-            return VideoPlayerScreen.fromArgs(extra);
-          }
-          return const _RoutePlaceholderScreen(
-            title: 'Video Player',
-            subtitle: 'No stream arguments provided',
+          return _buildFadeSlidePage(
+            state: state,
+            child: extra is VideoPlayerArgs
+                ? VideoPlayerScreen.fromArgs(extra)
+                : const _RoutePlaceholderScreen(
+                    title: 'Video Player',
+                    subtitle: 'No stream arguments provided',
+                  ),
           );
         },
       ),
     ],
+  );
+}
+
+CustomTransitionPage<void> _buildFadeSlidePage({
+  required GoRouterState state,
+  required Widget child,
+}) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    transitionDuration: const Duration(milliseconds: 220),
+    reverseTransitionDuration: const Duration(milliseconds: 180),
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.03),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
+      );
+    },
   );
 }
 

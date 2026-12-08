@@ -10,6 +10,9 @@ class MediaPosterImage extends StatelessWidget {
     this.headers = const {},
     this.rating,
     this.badge,
+    this.borderRadius = const BorderRadius.all(Radius.circular(8)),
+    this.showPlayOverlay = false,
+    this.progress,
   });
 
   final String? posterUrl;
@@ -17,6 +20,9 @@ class MediaPosterImage extends StatelessWidget {
   final Map<String, String> headers;
   final double? rating;
   final String? badge;
+  final BorderRadius borderRadius;
+  final bool showPlayOverlay;
+  final double? progress;
 
   @override
   Widget build(BuildContext context) {
@@ -24,9 +30,10 @@ class MediaPosterImage extends StatelessWidget {
     final trimmedBadge = badge?.trim();
     final hasBadge = trimmedBadge != null && trimmedBadge.isNotEmpty;
     final hasRating = rating != null && rating! > 0;
+    final clampedProgress = progress?.clamp(0.0, 1.0);
 
     return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+      borderRadius: borderRadius,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -138,6 +145,43 @@ class MediaPosterImage extends StatelessWidget {
                     ),
                   ],
                 ],
+              ),
+            ),
+          if (showPlayOverlay)
+            Center(
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.62),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    width: 1.5,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+            ),
+          if (clampedProgress != null && clampedProgress > 0)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                height: 3,
+                color: Colors.white.withValues(alpha: 0.24),
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: clampedProgress,
+                  child: Container(
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
               ),
             ),
         ],

@@ -39,11 +39,7 @@ Future<int?> showPlayerEpisodesSheet(
 
   return showModalBottomSheet<int>(
     context: context,
-    backgroundColor: const Color(0xFF16181D),
     isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-    ),
     builder: (sheetContext) {
       return _PlayerEpisodesSheet(
         episodes: episodes,

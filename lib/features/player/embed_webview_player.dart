@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -96,6 +99,33 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
     controller.loadRequest(uri, headers: widget.headers);
   }
 
+  Future<void> _openInExternalBrowser() async {
+    final uri = Uri.tryParse(widget.url);
+    if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
+      return;
+    }
+    try {
+      if (Platform.isLinux) {
+        await Process.start('xdg-open', [uri.toString()]);
+      } else if (Platform.isMacOS) {
+        await Process.start('open', [uri.toString()]);
+      } else if (Platform.isWindows) {
+        await Process.start('cmd', ['/c', 'start', '', uri.toString()]);
+      }
+    } catch (_) {
+      // Fall back to clipboard copy below if no desktop launcher is available.
+      await _copyEmbedUrl();
+    }
+  }
+
+  Future<void> _copyEmbedUrl() async {
+    await Clipboard.setData(ClipboardData(text: widget.url));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Đã sao chép link embed: ${widget.url}')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (WebViewPlatform.instance == null || _controller == null) {
@@ -127,6 +157,25 @@ class _EmbedWebViewPlayerState extends State<EmbedWebViewPlayer> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                if (Platform.isLinux || Platform.isMacOS || Platform.isWindows)
+                  FilledButton.icon(
+                    onPressed: _openInExternalBrowser,
+                    icon: const Icon(Icons.open_in_browser, size: 18),
+                    label: const Text('Mở trình duyệt'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: _copyEmbedUrl,
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: const Text('Sao chép link'),
+                ),
+              ],
             ),
           ],
         ),

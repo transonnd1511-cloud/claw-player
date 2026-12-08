@@ -5,6 +5,7 @@ import 'package:claw_media/features/reader/comic_reader_screen.dart';
 import 'package:claw_media/features/reader/external_link_webview_screen.dart';
 import 'package:claw_media/features/reader/novel_reader_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
+import 'package:claw_media/shared/adaptive_ui/skeleton_loader.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:flutter/services.dart';
@@ -294,26 +295,37 @@ class _MediaReaderDetailScreenState
           overflow: TextOverflow.ellipsis,
         ),
       ),
-      body: _buildBody(context),
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeIn,
+        child: _buildBody(context),
+      ),
     );
   }
 
   Widget _buildBody(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const DetailSkeletonView(key: ValueKey('reader-detail-skeleton'));
     }
 
     if (_error != null) {
-      return _ReaderDetailErrorState(
-        error: _error!,
-        onRetry: _loadDetail,
-        onOpenPlayground: _openPlayground,
+      return KeyedSubtree(
+        key: const ValueKey('reader-detail-error'),
+        child: _ReaderDetailErrorState(
+          error: _error!,
+          onRetry: _loadDetail,
+          onOpenPlayground: _openPlayground,
+        ),
       );
     }
 
     final detail = _detail;
     if (detail == null) {
-      return const Center(child: Text('No detail data available.'));
+      return const Center(
+        key: ValueKey('reader-detail-empty'),
+        child: Text('Không có dữ liệu chi tiết.'),
+      );
     }
 
     final mode = DeviceLayout.resolve(context);
@@ -665,49 +677,93 @@ class _ReaderHeaderSection extends StatelessWidget {
             runSpacing: 8,
             children: [
               for (final link in detail.downloadLinks)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FilledButton.tonalIcon(
-                      onPressed: () async {
-                        if (WebViewPlatform.instance == null) {
-                          await Clipboard.setData(
-                            ClipboardData(text: link.url),
+                Container(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .outlineVariant
+                          .withValues(alpha: 0.45),
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        onTap: () async {
+                          if (WebViewPlatform.instance == null) {
+                            await Clipboard.setData(
+                              ClipboardData(text: link.url),
+                            );
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Đã sao chép link: ${link.url}'),
+                              ),
+                            );
+                            return;
+                          }
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ExternalLinkWebViewScreen(
+                                title: link.label,
+                                url: link.url,
+                              ),
+                            ),
                           );
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.download_rounded,
+                                size: 17,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                link.label,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelLarge
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 22,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .outlineVariant
+                            .withValues(alpha: 0.4),
+                      ),
+                      IconButton(
+                        tooltip: 'Sao chép link ${link.label}',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: link.url));
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text('Đã sao chép link: ${link.url}'),
                             ),
                           );
-                          return;
-                        }
-                        await Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ExternalLinkWebViewScreen(
-                              title: link.label,
-                              url: link.url,
-                            ),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.download, size: 18),
-                      label: Text(link.label),
-                    ),
-                    IconButton(
-                      tooltip: 'Sao chép link ${link.label}',
-                      icon: const Icon(Icons.copy, size: 18),
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: link.url));
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Đã sao chép link: ${link.url}'),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+                        },
+                      ),
+                    ],
+                  ),
                 ),
             ],
           ),

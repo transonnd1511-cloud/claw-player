@@ -3,6 +3,7 @@ import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
+import 'package:claw_media/shared/adaptive_ui/skeleton_loader.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -248,33 +249,64 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
     final appBarTitle = _detail?.title ?? widget.title ?? 'Movie Detail';
 
     return Scaffold(
+      extendBodyBehindAppBar: _detail != null && !_isLoading && _error == null,
       appBar: AppBar(
+        backgroundColor: _detail != null && !_isLoading && _error == null
+            ? Colors.transparent
+            : null,
+        flexibleSpace: _detail != null && !_isLoading && _error == null
+            ? Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Theme.of(context)
+                          .scaffoldBackgroundColor
+                          .withValues(alpha: 0.85),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              )
+            : null,
         title: Text(
           appBarTitle,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
       ),
-      body: _buildBody(context),
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeIn,
+        child: _buildBody(context),
+      ),
     );
   }
 
   Widget _buildBody(BuildContext context) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const DetailSkeletonView(key: ValueKey('movie-detail-skeleton'));
     }
 
     if (_error != null) {
-      return _DetailErrorState(
-        error: _error!,
-        onRetry: _loadDetail,
-        onOpenPlayground: _openPlayground,
+      return KeyedSubtree(
+        key: const ValueKey('movie-detail-error'),
+        child: _DetailErrorState(
+          error: _error!,
+          onRetry: _loadDetail,
+          onOpenPlayground: _openPlayground,
+        ),
       );
     }
 
     final detail = _detail;
     if (detail == null) {
-      return const Center(child: Text('No detail data available.'));
+      return const Center(
+        key: ValueKey('movie-detail-empty'),
+        child: Text('Không có dữ liệu chi tiết.'),
+      );
     }
 
     final mode = DeviceLayout.resolve(context);
@@ -313,20 +345,95 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
             for (var i = rangeStart; i < rangeEnd; i++) i,
           ];
 
+    VoidCallback? onPlayPrimary;
+    String primaryPlayLabel = 'Phát ngay';
+    if (episodes.isNotEmpty) {
+      var targetIndex = 0;
+      final lastId = _historyEntry?.lastEpisodeOrChapterId;
+      if (lastId != null) {
+        final found = episodes.indexWhere((e) => e.id == lastId);
+        if (found >= 0) {
+          targetIndex = found;
+          primaryPlayLabel = 'Tiếp tục • ${episodes[found].name}';
+        }
+      }
+      onPlayPrimary = _resolvingEpisodeId != null
+          ? null
+          : () => _playEpisode(episodes[targetIndex], targetIndex, episodes);
+    }
+
+    final horizontalPadding = DeviceLayout.horizontalPadding(context);
+    final topInset = MediaQuery.paddingOf(context).top;
+    final backdropUrl = detail.posterUrl ?? widget.posterUrl;
+
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: _MovieHeaderSection(
-              detail: detail,
-              fallbackPosterUrl: widget.posterUrl,
-              isWide: isWide,
-              isFavorite: _isFavorite,
-              isTogglingFavorite: _isTogglingFavorite,
-              onToggleFavorite: _toggleFavorite,
-              historyEntry: _historyEntry,
-            ),
+          child: Stack(
+            children: [
+              if (backdropUrl != null && backdropUrl.trim().isNotEmpty)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: (isWide ? 290.0 : 260.0) + topInset,
+                  child: Opacity(
+                    opacity: 0.34,
+                    child: Image.network(
+                      backdropUrl,
+                      headers: detail.posterHeaders.isEmpty
+                          ? null
+                          : detail.posterHeaders,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.topCenter,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: (isWide ? 294.0 : 264.0) + topInset,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Theme.of(context)
+                            .scaffoldBackgroundColor
+                            .withValues(alpha: 0.45),
+                        Theme.of(context)
+                            .scaffoldBackgroundColor
+                            .withValues(alpha: 0.82),
+                        Theme.of(context).scaffoldBackgroundColor,
+                      ],
+                      stops: const [0.0, 0.65, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  topInset + 56,
+                  horizontalPadding,
+                  12,
+                ),
+                child: _MovieHeaderSection(
+                  detail: detail,
+                  fallbackPosterUrl: widget.posterUrl,
+                  isWide: isWide,
+                  isFavorite: _isFavorite,
+                  isTogglingFavorite: _isTogglingFavorite,
+                  onToggleFavorite: _toggleFavorite,
+                  historyEntry: _historyEntry,
+                  onPlayPrimary: onPlayPrimary,
+                  primaryPlayLabel: primaryPlayLabel,
+                ),
+              ),
+            ],
           ),
         ),
         if (servers.isNotEmpty) ...[
@@ -442,10 +549,10 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
               sliver: SliverGrid(
                 gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: mode == DeviceLayoutMode.tv ? 180 : 150,
-                  childAspectRatio: 2.3,
-                  crossAxisSpacing: 10,
-                  mainAxisSpacing: 10,
+                  maxCrossAxisExtent: mode == DeviceLayoutMode.tv ? 132 : 108,
+                  childAspectRatio: 2.55,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
                 ),
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
@@ -544,6 +651,8 @@ class _MovieHeaderSection extends StatelessWidget {
     required this.isTogglingFavorite,
     required this.onToggleFavorite,
     this.historyEntry,
+    this.onPlayPrimary,
+    this.primaryPlayLabel = 'Phát ngay',
   });
 
   final MediaDetail detail;
@@ -553,6 +662,8 @@ class _MovieHeaderSection extends StatelessWidget {
   final bool isTogglingFavorite;
   final VoidCallback onToggleFavorite;
   final HistoryEntry? historyEntry;
+  final VoidCallback? onPlayPrimary;
+  final String primaryPlayLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -599,6 +710,16 @@ class _MovieHeaderSection extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            if (onPlayPrimary != null)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFF8FAFC),
+                  foregroundColor: const Color(0xFF0B0F17),
+                ),
+                onPressed: onPlayPrimary,
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: Text(primaryPlayLabel),
+              ),
             IconButton.filledTonal(
               key: const Key('movie-favorite-button'),
               tooltip: isFavorite ? 'Favorited' : 'Favorite',
