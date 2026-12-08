@@ -367,5 +367,41 @@ void main() {
       expect(downloadCount, 1);
       expect(installCount, 2);
     });
+
+    test('cleanupCachedApks removes installed/older APKs and .part files while keeping newer ones', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final tempDir = await Directory.systemTemp.createTemp('claw_cleanup_test_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final oldApk = File('${tempDir.path}/claw-media-v1.0.7.apk')
+        ..writeAsStringSync('old');
+      final currentApk = File('${tempDir.path}/claw-media-v1.0.8.apk')
+        ..writeAsStringSync('current');
+      final partFile = File('${tempDir.path}/claw-media-v1.0.9.apk.part')
+        ..writeAsStringSync('partial');
+      final newerApk = File('${tempDir.path}/claw-media-v1.0.9.apk')
+        ..writeAsStringSync('newer');
+      final unrelatedFile = File('${tempDir.path}/other.txt')
+        ..writeAsStringSync('keep');
+
+      final updater = AppUpdater(
+        Dio(),
+        tempDirectoryProvider: () async => tempDir,
+      );
+
+      await updater.cleanupCachedApks(currentVersion: '1.0.8');
+
+      expect(await oldApk.exists(), isFalse);
+      expect(await currentApk.exists(), isFalse);
+      expect(await partFile.exists(), isFalse);
+      expect(await newerApk.exists(), isTrue);
+      expect(await unrelatedFile.exists(), isTrue);
+    });
   });
 }

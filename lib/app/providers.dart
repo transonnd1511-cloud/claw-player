@@ -452,8 +452,16 @@ final appVersionProvider = FutureProvider<String>((ref) async {
 });
 
 /// Checks remote app configuration on startup and returns [AppUpdateInfo] if a
-/// strictly newer semantic version is available.
+/// strictly newer semantic version is available. Also cleans up any already-
+/// installed cached APK installers on startup.
 final appUpdateCheckProvider = FutureProvider<AppUpdateInfo?>((ref) async {
+  final currentVersion = await ref.watch(appVersionProvider.future);
+  unawaited(
+    ref.read(appUpdaterProvider).cleanupCachedApks(
+          currentVersion: currentVersion,
+        ),
+  );
+
   final service = ref.watch(appConfigServiceProvider);
   final config = await service.fetchIfConfigured();
   final update = config?.appUpdate;
@@ -461,7 +469,6 @@ final appUpdateCheckProvider = FutureProvider<AppUpdateInfo?>((ref) async {
     return null;
   }
 
-  final currentVersion = await ref.watch(appVersionProvider.future);
   if (!service.isNewerVersion(update.latestVersion, currentVersion)) {
     return null;
   }
