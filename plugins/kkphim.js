@@ -91,20 +91,6 @@ async function getHomeSections() {
       path: 'danh-sach/phim-moi-cap-nhat?page=1',
     },
     {
-      id: 'top-movies',
-      title: 'Top Phim Lẻ Đánh Giá Cao',
-      categoryId: 'v1/api/danh-sach/phim-le?sort_field=tmdb.vote_average&sort_type=desc',
-      layout: 'horizontal',
-      path: 'v1/api/danh-sach/phim-le?sort_field=tmdb.vote_average&sort_type=desc&page=1&limit=12',
-    },
-    {
-      id: 'top-series',
-      title: 'Top Phim Bộ Đánh Giá Cao',
-      categoryId: 'v1/api/danh-sach/phim-bo?sort_field=tmdb.vote_average&sort_type=desc',
-      layout: 'horizontal',
-      path: 'v1/api/danh-sach/phim-bo?sort_field=tmdb.vote_average&sort_type=desc&page=1&limit=12',
-    },
-    {
       id: 'series-latest',
       title: 'Phim Bộ Mới',
       categoryId: 'v1/api/danh-sach/phim-bo',
@@ -158,14 +144,6 @@ async function getCategories() {
   const { baseUrl } = getConfig();
   const categories = [
     { id: 'danh-sach/phim-moi-cap-nhat', name: 'Mới cập nhật' },
-    {
-      id: 'v1/api/danh-sach/phim-le?sort_field=tmdb.vote_average&sort_type=desc',
-      name: 'Top Phim Lẻ',
-    },
-    {
-      id: 'v1/api/danh-sach/phim-bo?sort_field=tmdb.vote_average&sort_type=desc',
-      name: 'Top Phim Bộ',
-    },
     { id: 'v1/api/danh-sach/phim-bo', name: 'Phim Bộ' },
     { id: 'v1/api/danh-sach/phim-le', name: 'Phim Lẻ' },
     { id: 'v1/api/danh-sach/hoat-hinh', name: 'Hoạt Hình' },
