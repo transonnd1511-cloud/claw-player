@@ -2,13 +2,16 @@ import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/reader/comic_reader_screen.dart';
+import 'package:claw_media/features/reader/external_link_webview_screen.dart';
 import 'package:claw_media/features/reader/novel_reader_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
 import 'package:claw_media/shared/models/media_models.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 /// Displays comic or novel metadata, favorite status, asc/desc chapter sort
 /// toggle, and D-pad focusable chapter list, resolving chapter content via
@@ -646,6 +649,67 @@ class _ReaderHeaderSection extends StatelessWidget {
           Text(
             detail.description!,
             style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ],
+        if (detail.downloadLinks.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Tải xuống / Video gốc',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final link in detail.downloadLinks)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: () async {
+                        if (WebViewPlatform.instance == null) {
+                          await Clipboard.setData(
+                            ClipboardData(text: link.url),
+                          );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Đã sao chép link: ${link.url}'),
+                            ),
+                          );
+                          return;
+                        }
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ExternalLinkWebViewScreen(
+                              title: link.label,
+                              url: link.url,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.download, size: 18),
+                      label: Text(link.label),
+                    ),
+                    IconButton(
+                      tooltip: 'Sao chép link ${link.label}',
+                      icon: const Icon(Icons.copy, size: 18),
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: link.url));
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Đã sao chép link: ${link.url}'),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+            ],
           ),
         ],
       ],

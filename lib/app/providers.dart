@@ -387,7 +387,7 @@ final favoritesListProvider = FutureProvider<List<FavoriteEntry>>((ref) {
   return ref.watch(appDatabaseProvider).getFavorites();
 });
 
-const String fallbackAppVersion = '1.0.6';
+const String fallbackAppVersion = '1.0.7';
 
 /// Resolves the running app semantic version (`X.Y.Z`), falling back to
 /// [fallbackAppVersion] in headless/test environments.

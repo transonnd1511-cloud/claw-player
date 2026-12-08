@@ -268,6 +268,31 @@ class Chapter {
       };
 }
 
+class ExternalLink {
+  const ExternalLink({
+    required this.label,
+    required this.url,
+  });
+
+  factory ExternalLink.fromJson(Map<String, dynamic> json) =>
+      _fromJson(json, '');
+
+  static ExternalLink _fromJson(Map<String, dynamic> json, String prefix) {
+    return ExternalLink(
+      label: requireString(json, 'label', prefix: prefix),
+      url: requireString(json, 'url', prefix: prefix),
+    );
+  }
+
+  final String label;
+  final String url;
+
+  Map<String, dynamic> toJson() => {
+        'label': label,
+        'url': url,
+      };
+}
+
 class MediaDetail {
   const MediaDetail({
     required this.id,
@@ -279,6 +304,7 @@ class MediaDetail {
     this.tags = const [],
     this.servers = const [],
     this.chapters = const [],
+    this.downloadLinks = const [],
     this.rating,
     this.ratingSource,
   });
@@ -304,6 +330,12 @@ class MediaDetail {
         Chapter._fromJson,
         required: false,
       ),
+      downloadLinks: parseModelList(
+        json,
+        'downloadLinks',
+        ExternalLink._fromJson,
+        required: false,
+      ),
       rating: optionalDouble(json, 'rating'),
       ratingSource: optionalString(json, 'ratingSource'),
     );
@@ -318,6 +350,7 @@ class MediaDetail {
   final List<String> tags;
   final List<EpisodeServer> servers;
   final List<Chapter> chapters;
+  final List<ExternalLink> downloadLinks;
   final double? rating;
   final String? ratingSource;
 
@@ -331,6 +364,8 @@ class MediaDetail {
         'tags': tags,
         'servers': servers.map((s) => s.toJson()).toList(),
         'chapters': chapters.map((c) => c.toJson()).toList(),
+        if (downloadLinks.isNotEmpty)
+          'downloadLinks': downloadLinks.map((d) => d.toJson()).toList(),
         if (rating != null) 'rating': rating,
         if (ratingSource != null) 'ratingSource': ratingSource,
       };

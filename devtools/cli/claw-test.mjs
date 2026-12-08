@@ -1017,6 +1017,15 @@ export function validateOutputSchema(functionName, data) {
       optionalStringList(root, 'tags');
       parseModelList(root, 'servers', validateEpisodeServer, { required: false });
       parseModelList(root, 'chapters', validateChapter, { required: false });
+      parseModelList(
+        root,
+        'downloadLinks',
+        (item, prefix) => {
+          requireString(item, 'label', { prefix });
+          requireString(item, 'url', { prefix });
+        },
+        { required: false },
+      );
       optionalNumber(root, 'rating');
       optionalString(root, 'ratingSource');
       return 'MediaDetail';
