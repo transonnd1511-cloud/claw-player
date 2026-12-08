@@ -125,3 +125,9 @@ function parseDetailResponse(html, apiUrl) {
     headers: { "Referer": "https://toomva.com/" }
   });
 }
+
+
+function parseEmbedResponse(html, sourceUrl) { return JSON.stringify({ url: "", isEmbed: false }); }
+function parseCategoriesResponse(html) { return "[]"; }
+function parseCountriesResponse(html) { return "[]"; }
+function parseYearsResponse(html) { return "[]"; }

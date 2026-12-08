@@ -8,7 +8,7 @@ function getManifest() {
     "name": "Gà Vàng TV (Bóng đá)",
     "version": "1.0.0",
     "baseUrl": "https://seo.alpro-api-service.com",
-    "iconUrl": "",
+    "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/feat/claw-media-v1/assets/logo/claw-media-logo.png",
     "isEnabled": true,
     "type": "MOVIE",
     "layoutType": "HORIZONTAL",
@@ -156,3 +156,9 @@ function parseDetailResponse(apiResponseJson, apiUrl) {
     }
   });
 }
+
+
+function parseEmbedResponse(html, sourceUrl) { return JSON.stringify({ url: "", isEmbed: false }); }
+function parseCategoriesResponse(html) { return "[]"; }
+function parseCountriesResponse(html) { return "[]"; }
+function parseYearsResponse(html) { return "[]"; }

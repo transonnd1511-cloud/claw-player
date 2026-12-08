@@ -79,7 +79,7 @@ function getUrlYears() { return ""; }
 
 function _pickTitle(attrs) {
   var titleObj = (attrs && attrs.title) || {};
-  return titleObj.vi || titleObj.en || titleObj["ja-ro"] || titleObj.ja || Object.values(titleObj)[0] || "Untitled";
+  if (titleObj.vi || titleObj.en || titleObj["ja-ro"] || titleObj.ja) return titleObj.vi || titleObj.en || titleObj["ja-ro"] || titleObj.ja; for (var k in titleObj) { if (titleObj[k]) return titleObj[k]; } return "Untitled";
 }
 
 function _coverUrl(manga) {
@@ -182,3 +182,9 @@ function parseDetailResponse(apiResponseJson) {
     return JSON.stringify({ images: [] });
   }
 }
+
+
+function parseEmbedResponse(html, sourceUrl) { return JSON.stringify({ url: "", isEmbed: false }); }
+function parseCategoriesResponse(html) { return "[]"; }
+function parseCountriesResponse(html) { return "[]"; }
+function parseYearsResponse(html) { return "[]"; }

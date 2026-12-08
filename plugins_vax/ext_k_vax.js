@@ -28,7 +28,7 @@ function getManifest() {
         "name": "Gallery Plus (K)",
         "version": "1.0.0",
         "baseUrl": _vaxB64Decode("aHR0cHM6Ly9taXNza29uLmNvbQ=="),
-        "iconUrl": "",
+        "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/feat/claw-media-v1/assets/logo/claw-media-logo.png",
         "isEnabled": true,
         "isAdult": true,
         "type": "MANGA",

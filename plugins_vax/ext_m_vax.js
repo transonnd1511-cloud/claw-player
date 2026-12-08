@@ -28,7 +28,7 @@ function getManifest() {
         "name": "Media Plus (M)",
         "version": "1.1.1",
         "baseUrl": _vaxB64Decode("aHR0cHM6Ly9taXNzYXYubWVkaWE="),
-        "iconUrl": "",
+        "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/feat/claw-media-v1/assets/logo/claw-media-logo.png",
         "isEnabled": true,
         "isAdult": true,
         "type": "VIDEO",

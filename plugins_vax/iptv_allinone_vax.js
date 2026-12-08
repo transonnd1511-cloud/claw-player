@@ -8,7 +8,7 @@ function getManifest() {
     "name": "All-In-One IPTV",
     "version": "1.0.0",
     "baseUrl": "https://raw.githubusercontent.com",
-    "iconUrl": "",
+    "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/feat/claw-media-v1/assets/logo/claw-media-logo.png",
     "isEnabled": true,
     "type": "IPTV",
     "layoutType": "HORIZONTAL",
@@ -122,3 +122,9 @@ function parseDetailResponse(m3uText, apiUrl) {
     headers: { "User-Agent": "Lavf/58.76.100" }
   });
 }
+
+
+function parseEmbedResponse(html, sourceUrl) { return JSON.stringify({ url: "", isEmbed: false }); }
+function parseCategoriesResponse(html) { return "[]"; }
+function parseCountriesResponse(html) { return "[]"; }
+function parseYearsResponse(html) { return "[]"; }
