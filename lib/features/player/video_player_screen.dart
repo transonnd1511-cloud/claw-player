@@ -2085,6 +2085,40 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                         ),
                       ),
                     IconButton(
+                      key: const Key('player-controls-align-button'),
+                      tooltip: 'Đổi vị trí nút phát (Trái / Giữa / Phải)',
+                      color: Colors.white,
+                      onPressed: () {
+                        final current = ref.read(
+                          playerControlsAlignmentProvider,
+                        );
+                        final next = switch (current) {
+                          'center' => 'right',
+                          'right' => 'left',
+                          _ => 'center',
+                        };
+                        unawaited(
+                          ref
+                              .read(playerControlsAlignmentProvider.notifier)
+                              .setValue(next),
+                        );
+                        final label = switch (next) {
+                          'left' => 'Nút phát: Bên trái',
+                          'right' => 'Nút phát: Bên phải',
+                          _ => 'Nút phát: Ở giữa',
+                        };
+                        _showHud(label);
+                        _scheduleOsdHide();
+                      },
+                      icon: Icon(
+                        switch (ref.watch(playerControlsAlignmentProvider)) {
+                          'left' => Icons.align_horizontal_left,
+                          'right' => Icons.align_horizontal_right,
+                          _ => Icons.align_horizontal_center,
+                        },
+                      ),
+                    ),
+                    IconButton(
                       key: const Key('player-cc-import-button'),
                       tooltip: 'Import subtitle (.srt, .vtt, .ass)',
                       color: Colors.white,
@@ -2151,93 +2185,184 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                       ),
                     FocusTraversalGroup(
                       policy: OrderedTraversalPolicy(),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (canSwitchPrevNext)
-                            IconButton(
-                              tooltip: _isIptv
-                                  ? 'Previous channel'
-                                  : 'Previous episode',
-                              color: Colors.white,
-                              onPressed: () => _handleTrackStep(-1),
-                              icon: const Icon(Icons.skip_previous),
-                            ),
-                          if (!_isIptv)
-                            IconButton(
-                              tooltip: 'Rewind 10 seconds',
-                              color: Colors.white,
-                              onPressed: () => unawaited(
-                                _seekRelative(const Duration(seconds: -10)),
+                      child: Builder(
+                        builder: (context) {
+                          final alignmentMode = ref.watch(
+                            playerControlsAlignmentProvider,
+                          );
+                          final playbackWidgets = <Widget>[
+                            if (canSwitchPrevNext)
+                              IconButton(
+                                tooltip: _isIptv
+                                    ? 'Previous channel'
+                                    : 'Previous episode',
+                                color: Colors.white,
+                                onPressed: () => _handleTrackStep(-1),
+                                icon: const Icon(Icons.skip_previous),
                               ),
-                              icon: const Icon(Icons.replay_10),
+                            if (!_isIptv)
+                              IconButton(
+                                tooltip: 'Rewind 10 seconds',
+                                color: Colors.white,
+                                onPressed: () => unawaited(
+                                  _seekRelative(const Duration(seconds: -10)),
+                                ),
+                                icon: const Icon(Icons.replay_10),
+                              ),
+                            FilledButton.icon(
+                              focusNode: _playPauseFocusNode,
+                              onPressed: () => unawaited(_togglePlayPause()),
+                              icon: Icon(
+                                _isPlaying ? Icons.pause : Icons.play_arrow,
+                              ),
+                              label: Text(_isPlaying ? 'Pause' : 'Play'),
                             ),
-                          FilledButton.icon(
-                            focusNode: _playPauseFocusNode,
-                            onPressed: () => unawaited(_togglePlayPause()),
-                            icon: Icon(
-                              _isPlaying ? Icons.pause : Icons.play_arrow,
-                            ),
-                            label: Text(_isPlaying ? 'Pause' : 'Play'),
-                          ),
-                          if (!_isIptv)
-                            IconButton(
-                              tooltip: 'Forward 10 seconds',
-                              color: Colors.white,
-                              onPressed: () =>
-                                  unawaited(_seekRelative(_seekStep)),
-                              icon: const Icon(Icons.forward_10),
-                            ),
-                          if (canSwitchPrevNext)
-                            IconButton(
-                              tooltip: _isIptv
-                                  ? 'Next channel'
-                                  : 'Next episode',
-                              color: Colors.white,
-                              onPressed: () => _handleTrackStep(1),
-                              icon: const Icon(Icons.skip_next),
-                            ),
-                          if (!_isIptv)
+                            if (!_isIptv)
+                              IconButton(
+                                tooltip: 'Forward 10 seconds',
+                                color: Colors.white,
+                                onPressed: () =>
+                                    unawaited(_seekRelative(_seekStep)),
+                                icon: const Icon(Icons.forward_10),
+                              ),
+                            if (canSwitchPrevNext)
+                              IconButton(
+                                tooltip: _isIptv
+                                    ? 'Next channel'
+                                    : 'Next episode',
+                                color: Colors.white,
+                                onPressed: () => _handleTrackStep(1),
+                                icon: const Icon(Icons.skip_next),
+                              ),
+                          ];
+
+                          final utilityWidgets = <Widget>[
+                            if (!_isIptv)
+                              OutlinedButton.icon(
+                                key: const Key('player-speed-button'),
+                                onPressed: _showSpeedSelector,
+                                icon: const Icon(Icons.speed, size: 18),
+                                label: Text('${_playbackSpeed}x'),
+                              ),
                             OutlinedButton.icon(
-                              key: const Key('player-speed-button'),
-                              onPressed: _showSpeedSelector,
-                              icon: const Icon(Icons.speed, size: 18),
-                              label: Text('${_playbackSpeed}x'),
+                              key: const Key('player-aspect-button'),
+                              onPressed: _cycleAspectPreset,
+                              icon: const Icon(Icons.aspect_ratio, size: 18),
+                              label: Text(_aspectPreset.label),
                             ),
-                          OutlinedButton.icon(
-                            key: const Key('player-aspect-button'),
-                            onPressed: _cycleAspectPreset,
-                            icon: const Icon(Icons.aspect_ratio, size: 18),
-                            label: Text(_aspectPreset.label),
-                          ),
-                          if (!_isIptv && widget.episodes.isNotEmpty)
+                            if (!_isIptv && widget.episodes.isNotEmpty)
+                              OutlinedButton.icon(
+                                key: const Key('player-episodes-button'),
+                                onPressed: _showEpisodesSheet,
+                                icon: const Icon(Icons.playlist_play, size: 18),
+                                label: const Text('Episodes'),
+                              ),
+                            if (!_isIptv && _streams.isNotEmpty)
+                              OutlinedButton.icon(
+                                onPressed: _showQualitySelector,
+                                icon: const Icon(Icons.high_quality, size: 18),
+                                label: Text(
+                                  _activeStream?.quality ?? 'Quality',
+                                ),
+                              ),
                             OutlinedButton.icon(
-                              key: const Key('player-episodes-button'),
-                              onPressed: _showEpisodesSheet,
-                              icon: const Icon(Icons.playlist_play, size: 18),
-                              label: const Text('Episodes'),
+                              key: const Key('player-cc-button'),
+                              onPressed: _showSubtitleSelector,
+                              icon: Icon(
+                                _isCcEnabled
+                                    ? Icons.closed_caption
+                                    : Icons.closed_caption_off,
+                                size: 18,
+                              ),
+                              label: Text(_ccButtonLabel()),
                             ),
-                          if (!_isIptv && _streams.isNotEmpty)
-                            OutlinedButton.icon(
-                              onPressed: _showQualitySelector,
-                              icon: const Icon(Icons.high_quality, size: 18),
-                              label: Text(_activeStream?.quality ?? 'Quality'),
-                            ),
-                          OutlinedButton.icon(
-                            key: const Key('player-cc-button'),
-                            onPressed: _showSubtitleSelector,
-                            icon: Icon(
-                              _isCcEnabled
-                                  ? Icons.closed_caption
-                                  : Icons.closed_caption_off,
-                              size: 18,
-                            ),
-                            label: Text(_ccButtonLabel()),
-                          ),
-                        ],
+                          ];
+
+                          if (alignmentMode == 'center') {
+                            return Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                ...playbackWidgets,
+                                ...utilityWidgets,
+                              ],
+                            );
+                          }
+
+                          final isLeft = alignmentMode == 'left';
+                          return LayoutBuilder(
+                            builder: (context, constraints) {
+                              if (constraints.maxWidth >= 560) {
+                                final playbackWrap = Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  alignment: isLeft
+                                      ? WrapAlignment.start
+                                      : WrapAlignment.end,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: playbackWidgets,
+                                );
+                                final utilityWrap = Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  alignment: isLeft
+                                      ? WrapAlignment.end
+                                      : WrapAlignment.start,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: utilityWidgets,
+                                );
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: isLeft
+                                      ? [
+                                          Expanded(child: playbackWrap),
+                                          const SizedBox(width: 12),
+                                          Flexible(child: utilityWrap),
+                                        ]
+                                      : [
+                                          Expanded(child: utilityWrap),
+                                          const SizedBox(width: 12),
+                                          Flexible(child: playbackWrap),
+                                        ],
+                                );
+                              }
+
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Align(
+                                    alignment: isLeft
+                                        ? Alignment.centerLeft
+                                        : Alignment.centerRight,
+                                    child: Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: playbackWidgets,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Align(
+                                    alignment: isLeft
+                                        ? Alignment.centerRight
+                                        : Alignment.centerLeft,
+                                    child: Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: utilityWidgets,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          );
+                        },
                       ),
                     ),
                   ],

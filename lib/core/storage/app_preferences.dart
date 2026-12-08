@@ -14,6 +14,7 @@ class AppPreferences {
   static const String _settingsFileName = 'claw_settings.json';
   static const String keyShowExtendedSources = 'show_extended_sources';
   static const String keyDebugMode = 'debug_mode';
+  static const String keyPlayerControlsAlignment = 'player_controls_alignment';
 
   final Future<Directory> Function()? _customDirectoryProvider;
 
@@ -89,6 +90,30 @@ class AppPreferences {
 
   /// Persists a boolean setting [value] under [key].
   Future<void> writeBoolSetting(String key, bool value) async {
+    try {
+      final file = await _resolveFile(_settingsFileName);
+      if (file == null) return;
+      final map = await _readSettingsMap();
+      map[key] = value;
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode(map), flush: true);
+    } catch (_) {
+      // Best-effort persistence.
+    }
+  }
+
+  /// Reads a string setting by [key], returning [defaultValue] if unset.
+  Future<String> readStringSetting(
+    String key, {
+    String defaultValue = '',
+  }) async {
+    final map = await _readSettingsMap();
+    final value = map[key];
+    return value is String && value.isNotEmpty ? value : defaultValue;
+  }
+
+  /// Persists a string setting [value] under [key].
+  Future<void> writeStringSetting(String key, String value) async {
     try {
       final file = await _resolveFile(_settingsFileName);
       if (file == null) return;

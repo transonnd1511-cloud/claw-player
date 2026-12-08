@@ -276,6 +276,53 @@ final debugModeProvider =
   );
 });
 
+/// Persisted string setting backed by [AppPreferences].
+class PersistedStringNotifier extends StateNotifier<String> {
+  PersistedStringNotifier({
+    required AppPreferences prefs,
+    required String key,
+    required String defaultValue,
+  }) : this._internal(prefs, key, defaultValue);
+
+  PersistedStringNotifier._internal(
+    this._prefs,
+    this._key,
+    this._defaultValue,
+  ) : super(_defaultValue) {
+    _hydrate();
+  }
+
+  final AppPreferences _prefs;
+  final String _key;
+  final String _defaultValue;
+
+  Future<void> _hydrate() async {
+    final saved = await _prefs.readStringSetting(
+      _key,
+      defaultValue: _defaultValue,
+    );
+    if (mounted && saved != state) {
+      state = saved;
+    }
+  }
+
+  Future<void> setValue(String value) async {
+    state = value;
+    await _prefs.writeStringSetting(_key, value);
+  }
+}
+
+/// Preferred horizontal alignment (`'left'`, `'center'`, `'right'`) for
+/// primary playback & seek buttons in [VideoPlayerScreen].
+final playerControlsAlignmentProvider =
+    StateNotifierProvider<PersistedStringNotifier, String>((ref) {
+  return PersistedStringNotifier(
+    prefs: ref.watch(appPreferencesProvider),
+    key: AppPreferences.keyPlayerControlsAlignment,
+    defaultValue: 'center',
+  );
+});
+
 /// Loads the last persisted active plugin ID on app startup.
 final savedActivePluginIdProvider = FutureProvider<String?>((ref) {
   return ref.watch(appPreferencesProvider).readActivePluginId();
