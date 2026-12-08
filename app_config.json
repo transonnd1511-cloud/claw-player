@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.7",
+    "latestVersion": "1.0.8",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Added external downloadLinks support with in-app WebView browser and copy-to-clipboard actions on MediaReaderDetailScreen.",
+    "changelog": "Cinema/Netflix-style Hero & Movie Detail layout, Sky Cyan dark theme, compact TV/Android UI, skeleton loading, and configurable Left/Center/Right player controls.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.7/claw-media-v1.0.7.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.7/claw-media-v1.0.7.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.8/claw-media-v1.0.8.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.8/claw-media-v1.0.8.apk"
     }
   }
 }
