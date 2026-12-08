@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "id": "kkphim",
+      "name": "KKPhim",
+      "version": "1.0.1",
+      "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/kkphim_vax.js",
+      "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/kkphim.png"
+    },
+    {
+      "id": "nguonc",
+      "name": "Phim NguonC",
+      "version": "1.0.8",
+      "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/nguonc_vax.js",
+      "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/nguonc.png"
+    },
+    {
+      "id": "mangadex_vax",
+      "name": "MangaDex (VI/EN)",
+      "version": "1.0.0",
+      "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/mangadex_vax.js",
+      "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/mangadex.png"
+    },
+    {
+      "id": "truyenqq_vax",
+      "name": "TruyenQQ",
+      "version": "1.0.0",
+      "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/truyenqq_vax.js",
+      "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/truyenqq.png"
+    },
+    {
+      "id": "all_in_one_iptv_vax",
+      "name": "All-In-One IPTV",
+      "version": "1.0.0",
+      "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/iptv_allinone_vax.js",
+      "iconUrl": ""
+    },
+    {
+      "id": "gavangtv_vax",
+      "name": "Gà Vàng TV (Bóng đá)",
+      "version": "1.0.0",
+      "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/gavangtv_vax.js",
+      "iconUrl": ""
+    },
+    {
+      "id": "ted_talks_vax",
+      "name": "TED Talks",
+      "version": "1.0.0",
+      "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/ted_vax.js",
+      "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/ted.png"
+    },
+    {
+      "id": "toomva_vax",
+      "name": "Toomva (Học Tiếng Anh)",
+      "version": "1.0.0",
+      "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/toomva_vax.js",
+      "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/toomva.png"
+    },
+    {
+      "id": "ext_media_m",
+      "name": "Media Plus (M)",
+      "version": "1.1.1",
+      "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/ext_m_vax.js",
+      "iconUrl": ""
+    },
+    {
+      "id": "ext_comic_s",
+      "name": "Manga Plus (S)",
+      "version": "1.0.2",
+      "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/ext_s_vax.js",
+      "iconUrl": ""
+    },
+    {
+      "id": "ext_gallery_k",
+      "name": "Gallery Plus (K)",
+      "version": "1.0.0",
+      "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/ext_k_vax.js",
+      "iconUrl": ""
+    }
+  ]
+}
