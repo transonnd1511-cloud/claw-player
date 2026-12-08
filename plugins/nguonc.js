@@ -211,38 +211,43 @@ async function getDetail(id) {
     throw new Error(`Movie not found: ${slug}`);
   }
 
-  const servers = Array.isArray(movie.episodes) ? movie.episodes : [];
-  const episodes = [];
-  for (let sIdx = 0; sIdx < servers.length; sIdx++) {
-    const server = servers[sIdx] || {};
-    const serverName = String(server.server_name || `Server ${sIdx + 1}`).trim();
-    const items = Array.isArray(server.items) ? server.items : [];
-    for (let eIdx = 0; eIdx < items.length; eIdx++) {
-      const ep = items[eIdx] || {};
-      const epSlug = String(ep.slug || `ep-${eIdx + 1}`);
-      const epName = String(ep.name || `Tập ${eIdx + 1}`);
-      if (!ep.embed) continue;
-      episodes.push({
-        id: `${slug}::${sIdx}::${epSlug}`,
-        name: servers.length > 1 ? `${epName} (${serverName})` : epName,
-        number: eIdx + 1,
-      });
-    }
-  }
+  const rawServers = Array.isArray(movie.episodes) ? movie.episodes : [];
+  const servers = rawServers
+    .map((server, sIdx) => {
+      const serverName = String(
+        (server && server.server_name) || `Server ${sIdx + 1}`,
+      ).trim();
+      const items = Array.isArray(server && server.items) ? server.items : [];
+      const episodes = items
+        .filter((ep) => ep && ep.embed)
+        .map((ep, eIdx) => {
+          const epSlug = String(ep.slug || `ep-${eIdx + 1}`);
+          const epName = String(ep.name || `Tập ${eIdx + 1}`);
+          return {
+            id: `${slug}::${sIdx}::${epSlug}`,
+            name: epName,
+          };
+        });
+      return { name: serverName, episodes };
+    })
+    .filter((srv) => srv.episodes.length > 0);
+
+  const tags = collectGenres(movie.category);
+  if (movie.quality) tags.push(String(movie.quality));
 
   const { rating, ratingSource } = extractRating(movie);
-  const yearNum = Number(movie.year);
+  const director = movie.director ? String(movie.director).trim() : null;
 
   return {
     id: String(movie.slug || slug),
     title: String(movie.name || movie.original_name || slug),
     posterUrl: movie.poster_url || movie.thumb_url || null,
-    synopsis: stripHtml(movie.description),
-    genres: collectGenres(movie.category),
-    year: Number.isFinite(yearNum) && yearNum > 0 ? yearNum : null,
+    author: director && director.length > 0 ? director : null,
+    description: stripHtml(movie.description),
+    tags,
     rating,
     ratingSource,
-    episodes,
+    servers,
   };
 }
 

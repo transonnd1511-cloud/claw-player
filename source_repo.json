@@ -30,7 +30,7 @@
       "id": "nguonc-movie",
       "name": "NguồnC (Embed)",
       "type": "movie",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/nguonc.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/nguonc.js",
