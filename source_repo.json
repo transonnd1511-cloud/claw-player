@@ -83,16 +83,16 @@
       "name": "Gà Vàng TV (Bóng đá)",
       "type": "sports",
       "group": "sports",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/gavangtv.js",
       "config": {
-        "baseUrl": "https://gavangvip.biz",
+        "baseUrl": "https://gavangz.pro",
         "apiBase": "https://seo.alpro-api-service.com",
         "playbackBase": "https://playback.livetl005.com",
         "playerReferer": "https://playyyz5.cc/",
         "playerOrigin": "https://playyyz5.cc",
-        "brandParam": "gavangvip.biz"
+        "brandParam": "gavangz.pro"
       }
     },
     {

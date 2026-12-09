@@ -39,7 +39,7 @@
     {
       "id": "gavangtv_vax",
       "name": "Gà Vàng TV (Bóng đá)",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/gavangtv_vax.js",
       "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/feat/claw-media-v1/assets/logo/claw-media-logo.png"
     },

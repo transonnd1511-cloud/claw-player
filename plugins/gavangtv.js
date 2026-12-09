@@ -1,14 +1,13 @@
 /**
  * GaVang TV Football Live Plugin for Claw Media
- * Match list & metadata: https://seo.alpro-api-service.com/v1/match-list
- * Match streams: https://seo.alpro-api-service.com/v2/match-streams
- * HLS playback: https://playback.livetl005.com/live/{streamId}.m3u8
+ * Site: https://gavangz.pro (fallback from gavangvip.biz)
+ * Match list & metadata: HTML from https://gavangz.pro/ (or alpro API when accessible)
  */
 
 function getConfig() {
   const cfg = (typeof Claw !== 'undefined' && Claw.config) ? Claw.config : {};
   return {
-    baseUrl: String(cfg.baseUrl || 'https://gavangvip.biz').replace(/\/+$/, ''),
+    baseUrl: String(cfg.baseUrl || 'https://gavangz.pro').replace(/\/+$/, ''),
     apiBase: String(cfg.apiBase || 'https://seo.alpro-api-service.com').replace(/\/+$/, ''),
     playbackBase: String(cfg.playbackBase || 'https://playback.livetl005.com').replace(/\/+$/, ''),
     playerReferer: String(cfg.playerReferer || 'https://playyyz5.cc/'),
@@ -17,107 +16,140 @@ function getConfig() {
       cfg.userAgent ||
         'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
     ),
-    brandParam: String(cfg.brandParam || 'gavangvip.biz'),
+    brandParam: String(cfg.brandParam || 'gavangz.pro'),
   };
 }
 
-async function fetchJson(url) {
-  const { baseUrl, userAgent } = getConfig();
-  const res = await Claw.http.get(url, {
-    Accept: 'application/json, */*',
+function cleanText(text) {
+  return String(text || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchText(url, headers) {
+  const { userAgent } = getConfig();
+  const res = await Claw.http.get(url, Object.assign({
     'User-Agent': userAgent,
-    Origin: baseUrl,
-    Referer: `${baseUrl}/`,
-  });
+  }, headers || {}));
   if (res.status < 200 || res.status >= 300) {
     throw new Error(`HTTP ${res.status} when requesting ${url}`);
   }
-  return typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
+  return typeof res.body === 'string' ? res.body : String(res.body || '');
 }
 
-function isoDateOffset(daysOffset) {
-  const d = new Date(Date.now() + daysOffset * 86400 * 1000);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+async function fetchJson(url) {
+  const { baseUrl } = getConfig();
+  const body = await fetchText(url, {
+    Accept: 'application/json, */*',
+    Origin: baseUrl,
+    Referer: `${baseUrl}/`,
+  });
+  return JSON.parse(body);
 }
 
-function formatKickoff(unixSeconds) {
-  const ts = Number(unixSeconds);
-  if (!Number.isFinite(ts) || ts <= 0) return '';
-  const d = new Date(ts * 1000);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mo = String(d.getMonth() + 1).padStart(2, '0');
-  return `${hh}:${mm} ${dd}/${mo}`;
-}
+function parseMatchesFromHtml(html, baseUrl) {
+  const results = [];
+  const seen = Object.create(null);
 
-function classifyStatus(detail) {
-  const statusId = Number(detail.status_id != null ? detail.status_id : detail.status);
-  const statusName = String(detail.status_name || '').toUpperCase();
-
-  if (
-    (statusId >= 2 && statusId <= 7) ||
-    statusName === '1H' ||
-    statusName === '2H' ||
-    statusName === 'HT' ||
-    statusName === 'ET' ||
-    statusName === 'PEN' ||
-    statusName === 'LIVE'
-  ) {
-    return 'live';
+  // Split by match card anchor links pointing to /truc-tiep/<slug>/
+  const anchorRe = /<a[^>]+href=["'](https?:\/\/[^"']+\/truc-tiep\/[^"']+|\/truc-tiep\/[^"']+)["'][^>]*>/gi;
+  const positions = [];
+  let am;
+  while ((am = anchorRe.exec(html)) !== null) {
+    positions.push({ url: am[1], index: am.index });
   }
-  if (statusId === 8 || statusName === 'FT' || Boolean(detail.finished)) {
-    return 'finished';
+
+  for (let i = 0; i < positions.length; i++) {
+    const start = positions[i].index;
+    const end = i + 1 < positions.length ? Math.min(start + 7000, positions[i + 1].index) : start + 7000;
+    const block = html.slice(start, end);
+
+    const rawUrl = positions[i].url;
+    const fullUrl = rawUrl.startsWith('http') ? rawUrl : `${baseUrl}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
+    const slug = fullUrl.replace(/^https?:\/\/[^/]+/i, '').replace(/^\/+/, '').replace(/\/+$/, '');
+    if (!slug || seen[slug]) continue;
+
+    const compM = block.match(/bals-competition-name[^>]*>([\s\S]*?)<\/span>/i);
+    const homeM = block.match(/bals-home-team-name[^>]*>([\s\S]*?)<\/div>/i);
+    const awayM = block.match(/bals-away-team-name[^>]*>([\s\S]*?)<\/div>/i);
+    if (!homeM || !awayM) continue;
+
+    seen[slug] = true;
+    const homeName = cleanText(homeM[1]);
+    const awayName = cleanText(awayM[1]);
+    const compName = compM ? cleanText(compM[1]) : 'Bóng đá';
+
+    const logoMatches = [];
+    const logoRe = /card-team-logo[^>]+data-src=["']([^"']+)["']|data-src=["']([^"']+)["'][^>]+card-team-logo/gi;
+    let lm;
+    while ((lm = logoRe.exec(block)) !== null) {
+      logoMatches.push(lm[1] || lm[2]);
+    }
+    const homeLogo = logoMatches[0] || null;
+    const awayLogo = logoMatches[1] || null;
+
+    const timeSpans = [];
+    const timeBlockM = block.match(/bals-match-time[^>]*>([\s\S]*?)<\/div>/i);
+    if (timeBlockM) {
+      const spanRe = /<span[^>]*>([\s\S]*?)<\/span>/gi;
+      let sm;
+      while ((sm = spanRe.exec(timeBlockM[1])) !== null) {
+        const t = cleanText(sm[1]);
+        if (t && t !== '•') timeSpans.push(t);
+      }
+    }
+
+    const isLive = /bals-live-pill[^>]*>\s*Live\s*</i.test(block) &&
+      !/bals-live-pill[^>]*style=["'][^"']*display:\s*none/i.test(block);
+    const statusNameM = block.match(/bals-status-name[^>]*>([\s\S]*?)<\/span>/i);
+    const statusText = statusNameM ? cleanText(statusNameM[1]) : '';
+    const isFinished = /^(FT|Kết thúc|Ended)$/i.test(statusText);
+
+    const hScoreM = block.match(/bals-home-score[^>]*>([\s\S]*?)<\/span>/i);
+    const aScoreM = block.match(/bals-away-score[^>]*>([\s\S]*?)<\/span>/i);
+    const hScore = hScoreM ? cleanText(hScoreM[1]) : '';
+    const aScore = aScoreM ? cleanText(aScoreM[1]) : '';
+
+    const bucket = isLive ? 'live' : (isFinished ? 'finished' : 'upcoming');
+    const scoreStr = (isLive || isFinished) && hScore !== '' && aScore !== ''
+      ? `${hScore} - ${aScore}`
+      : (timeSpans.slice(0, 2).join(' ') || 'Sắp đá');
+
+    const subtitleParts = [compName, scoreStr];
+    if (statusText && !isFinished) subtitleParts.push(statusText);
+
+    results.push({
+      id: slug,
+      title: `${homeName} vs ${awayName}`,
+      posterUrl: homeLogo || awayLogo,
+      subtitle: subtitleParts.filter(Boolean).join(' • '),
+      type: 'sports',
+      rating: null,
+      ratingSource: null,
+      badge: isLive ? 'LIVE' : (isFinished ? 'FT' : (timeSpans[0] || 'LIVE')),
+      _bucket: bucket,
+      _homeLogo: homeLogo,
+      _awayLogo: awayLogo,
+    });
   }
-  if (statusId === 1 || statusName === 'NS') {
-    return 'upcoming';
-  }
-  return 'other'; // PS (9), INT (10), Cut in half (11), TBD (13), etc.
+
+  return results;
 }
 
-function mapMatchItem(detail) {
-  const home = detail.home_team || {};
-  const away = detail.away_team || {};
-  const comp = detail.competition || {};
-  const homeName = String(home.name || 'Home');
-  const awayName = String(away.name || 'Away');
-  const bucket = classifyStatus(detail);
-
-  const hScore = Array.isArray(detail.home_scores) ? detail.home_scores[0] : 0;
-  const aScore = Array.isArray(detail.away_scores) ? detail.away_scores[0] : 0;
-  const scoreText =
-    bucket === 'live' || bucket === 'finished'
-      ? `${hScore ?? 0} - ${aScore ?? 0}`
-      : formatKickoff(detail.match_time);
-
-  const statusLabel =
-    bucket === 'live'
-      ? `LIVE ${detail.status_name || ''}`.trim()
-      : bucket === 'finished'
-        ? 'FT'
-        : bucket === 'upcoming'
-          ? 'Sắp đá'
-          : String(detail.status_name || 'Hoãn');
-  const compName = comp.name ? String(comp.name) : '';
-
-  return {
-    id: String(detail.uuid),
-    title: `${homeName} vs ${awayName}`,
-    posterUrl: home.logo || away.logo || comp.logo || null,
-    secondaryPosterUrl: away.logo || null,
-    subtitle: [statusLabel, scoreText, compName].filter(Boolean).join(' • '),
-    type: 'sports',
-    badge:
-      bucket === 'live'
-        ? 'LIVE'
-        : (detail.status_name ? String(detail.status_name) : 'FOOTBALL'),
-    _bucket: bucket,
-    _matchTime: Number(detail.match_time || 0),
-    _sort: Number(comp.sort || 999),
-  };
+async function loadMatches() {
+  const { baseUrl } = getConfig();
+  const html = await fetchText(`${baseUrl}/`, {
+    Accept: 'text/html,application/xhtml+xml,*/*',
+    Referer: `${baseUrl}/`,
+  });
+  return parseMatchesFromHtml(html, baseUrl);
 }
 
 function stripInternal(item) {
@@ -125,52 +157,12 @@ function stripInternal(item) {
     id: item.id,
     title: item.title,
     posterUrl: item.posterUrl,
-    secondaryPosterUrl: item.secondaryPosterUrl,
     subtitle: item.subtitle,
     type: item.type,
+    rating: item.rating,
+    ratingSource: item.ratingSource,
     badge: item.badge,
   };
-}
-
-async function fetchDayMatches(dateStr) {
-  const { apiBase } = getConfig();
-  const raw = await fetchJson(
-    `${apiBase}/v1/match-list?date=${encodeURIComponent(dateStr)}&sport_id=1`
-  );
-  return Array.isArray(raw)
-    ? raw
-    : (raw && Array.isArray(raw.data) ? raw.data : []);
-}
-
-async function loadMatches() {
-  const dates = [isoDateOffset(0), isoDateOffset(-1)];
-  const settled = await Promise.allSettled(dates.map(fetchDayMatches));
-
-  const byUuid = Object.create(null);
-  for (const res of settled) {
-    if (res.status !== 'fulfilled') continue;
-    for (const m of res.value) {
-      if (!m || !m.uuid || !m.home_team || !m.away_team) continue;
-      if (!byUuid[m.uuid]) {
-        byUuid[m.uuid] = m;
-      }
-    }
-  }
-
-  const bucketRank = { live: 0, upcoming: 1, finished: 2, other: 3 };
-  const mapped = Object.keys(byUuid).map((id) => mapMatchItem(byUuid[id]));
-
-  mapped.sort((a, b) => {
-    const ra = bucketRank[a._bucket];
-    const rb = bucketRank[b._bucket];
-    if (ra !== rb) return ra - rb;
-    if (a._bucket === 'finished') {
-      return b._matchTime - a._matchTime;
-    }
-    return a._matchTime - b._matchTime;
-  });
-
-  return mapped;
 }
 
 async function getCategories() {
@@ -262,48 +254,67 @@ async function search(query, page = 1) {
   };
 }
 
-function ifNonEmpty(v) {
-  const s = v == null ? '' : String(v).trim();
-  return s.length > 0 ? s : null;
-}
-
 async function getDetail(id) {
-  const { apiBase, brandParam } = getConfig();
-  const uuid = String(id || '').trim();
-  if (!uuid) {
-    throw new Error('Match uuid is required');
+  const { baseUrl, apiBase, brandParam } = getConfig();
+  const rawId = String(id || '').trim().replace(/^\/+/, '');
+  if (!rawId) {
+    throw new Error('Match id is required');
   }
 
-  const [detail, streamsRes] = await Promise.all([
-    fetchJson(`${apiBase}/v1/match-details?uuid=${encodeURIComponent(uuid)}&lang=en`),
-    fetchJson(
-      `${apiBase}/v2/match-streams?match=${encodeURIComponent(uuid)}&sport=football&b=${encodeURIComponent(brandParam)}`
-    ).catch(() => ({ sources: [] })),
-  ]);
+  const matchUrl = rawId.startsWith('http') ? rawId : `${baseUrl}/${rawId}/`;
+  const html = await fetchText(matchUrl, {
+    Accept: 'text/html,application/xhtml+xml,*/*',
+    Referer: `${baseUrl}/`,
+  });
 
-  const home = detail.home_team || {};
-  const away = detail.away_team || {};
-  const title = `${home.name || 'Home'} vs ${away.name || 'Away'}`;
-  const roundName = detail.round && detail.round.name ? String(detail.round.name) : '';
-  const kickoff = formatKickoff(detail.match_time);
-  const sources = Array.isArray(streamsRes && streamsRes.sources)
-    ? streamsRes.sources.filter((s) => s && s.streamId)
-    : [];
+  const titleM = html.match(/<title>([^<]+)<\/title>/i);
+  const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const title = cleanText(h1M ? h1M[1] : (titleM ? titleM[1].split('|')[0] : rawId));
 
-  const episodes = sources.map((s) => ({
-    id: `${uuid}::${s.streamId}`,
-    name: `BLV ${s.name || 'Live'}`,
-  }));
+  const uuidM = html.match(/"match"\s*:\s*"([^"]+)"/) || html.match(/data-match-uuid=["']([^"']+)["']/i);
+  const uuid = uuidM ? uuidM[1] : '';
+
+  const logoM = html.match(/https:\/\/static\.sportsfeed\.pro\/football\/team\/[a-f0-9]+\.png/i);
+  const posterUrl = logoM ? logoM[0] : null;
+
+  const episodes = [];
+  if (uuid) {
+    try {
+      const streamsRes = await fetchJson(
+        `${apiBase}/v2/match-streams?match=${encodeURIComponent(uuid)}&sport=football&b=${encodeURIComponent(brandParam)}`
+      );
+      const sources = Array.isArray(streamsRes && streamsRes.sources)
+        ? streamsRes.sources.filter((s) => s && s.streamId)
+        : [];
+      for (const s of sources) {
+        episodes.push({
+          id: `${uuid}::${s.streamId}`,
+          name: `BLV ${s.name || 'Live'}`,
+        });
+      }
+    } catch (_) {
+      // API blocked by Cloudflare; fall back to WebView embed below.
+    }
+  }
+
+  const servers = [];
+  if (episodes.length > 0) {
+    servers.push({ name: 'Trực tiếp HLS', episodes });
+  }
+  servers.push({
+    name: 'Trực tiếp (WebView)',
+    episodes: [
+      { id: `embed::${matchUrl}`, name: 'Xem trực tiếp' },
+    ],
+  });
 
   return {
-    id: uuid,
+    id: rawId,
     title,
-    posterUrl: home.logo || away.logo || null,
-    description: [roundName, kickoff, detail.status_name].filter(Boolean).join(' • '),
-    tags: ['Football', ifNonEmpty(roundName), ifNonEmpty(detail.status_name)].filter(Boolean),
-    servers: episodes.length > 0
-      ? [{ name: 'Trực tiếp HLS', episodes }]
-      : [],
+    posterUrl,
+    description: title,
+    tags: ['Football', 'Live'],
+    servers,
     chapters: [],
   };
 }
@@ -312,6 +323,23 @@ async function getStream(episodeId) {
   const { apiBase, playbackBase, playerReferer, playerOrigin, userAgent, brandParam } =
     getConfig();
   const raw = String(episodeId || '').trim();
+  if (raw.startsWith('embed::')) {
+    const embedUrl = raw.slice(7);
+    return {
+      streams: [
+        {
+          url: embedUrl,
+          quality: 'WebView Live',
+          type: 'embed',
+          headers: {
+            'User-Agent': userAgent,
+            Referer: `${getConfig().baseUrl}/`,
+          },
+        },
+      ],
+    };
+  }
+
   const parts = raw.split('::');
   const uuid = parts[0];
   const preferredStreamId = parts[1] || '';
@@ -323,46 +351,32 @@ async function getStream(episodeId) {
     ? streamsRes.sources.filter((s) => s && s.streamId)
     : [];
 
-  const streams = [];
-  for (const s of sources) {
-    const streamObj = {
-      url: `${playbackBase}/live/${s.streamId}.m3u8`,
-      quality: `BLV ${s.name || 'HLS'}`,
-      headers: {
-        Origin: playerOrigin,
-        Referer: playerReferer,
-        'User-Agent': userAgent,
-      },
-    };
-    if (s.streamId === preferredStreamId) {
-      streams.unshift(streamObj);
-    } else {
-      streams.push(streamObj);
-    }
+  if (sources.length === 0) {
+    throw new Error(`No live streams available for match ${uuid}`);
   }
 
-  if (streams.length === 0 && preferredStreamId) {
-    streams.push({
-      url: `${playbackBase}/live/${preferredStreamId}.m3u8`,
-      quality: 'Live HLS',
-      headers: {
-        Origin: playerOrigin,
-        Referer: playerReferer,
-        'User-Agent': userAgent,
-      },
-    });
-  }
+  const ordered = [
+    ...sources.filter((s) => s.streamId === preferredStreamId),
+    ...sources.filter((s) => s.streamId !== preferredStreamId),
+  ];
 
-  if (streams.length === 0) {
-    throw new Error('Trận đấu hiện chưa có luồng phát trực tiếp.');
-  }
+  const streams = ordered.map((s) => ({
+    url: `${playbackBase}/live/${s.streamId}.m3u8`,
+    quality: `BLV ${s.name || 'Live'}`,
+    type: 'hls',
+    headers: {
+      'User-Agent': userAgent,
+      Referer: playerReferer,
+      Origin: playerOrigin,
+    },
+  }));
 
   return { streams };
 }
 
 module.exports = {
-  getHomeSections,
   getCategories,
+  getHomeSections,
   getHome,
   search,
   getDetail,
