@@ -26,8 +26,8 @@ function getManifest() {
     return JSON.stringify({
         "id": "ext_comic_s",
         "name": "Manga Plus (S)",
-        "version": "1.0.2",
-        "baseUrl": _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkudmM="),
+        "version": "1.0.3",
+        "baseUrl": _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkuY3g="),
         "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/feat/claw-media-v1/assets/logo/claw-media-logo.png",
         "isEnabled": true,
         "isAdult": true,
@@ -76,7 +76,7 @@ function getFilterConfig() {
 function getUrlList(slug, filtersJson) {
     var filters = JSON.parse(filtersJson || "{}");
     var page = filters.page || 1;
-    var baseUrl = _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkudmM=");
+    var baseUrl = _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkuY3g=");
 
     if (filters.category) {
         return baseUrl + "/genre/" + filters.category + "?page=" + page;
@@ -97,16 +97,16 @@ function getUrlSearch(keyword, filtersJson) {
     var filters = JSON.parse(filtersJson || "{}");
     var page = filters.page || 1;
     // WordPress Madara search structure
-    return _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkudmMvcGFnZS8=") + page + "/?s=" + encodeURIComponent(keyword) + "&post_type=wp-manga";
+    return _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkuY3gvcGFnZS8=") + page + "/?s=" + encodeURIComponent(keyword) + "&post_type=wp-manga";
 }
 
 function getUrlDetail(slug) {
     if (!slug) return "";
     if (slug.indexOf("http") === 0) return slug;
-    return _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkudmMv") + slug + (slug.endsWith('.html') ? "" : ".html");
+    return _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkuY3gv") + slug + (slug.endsWith('.html') ? "" : ".html");
 }
 
-function getUrlCategories() { return _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkudmMv"); }
+function getUrlCategories() { return _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkuY3gv"); }
 function getUrlCountries() { return ""; }
 function getUrlYears() { return ""; }
 
@@ -149,7 +149,7 @@ function parseListResponse(html) {
         if (!linkMatch) continue;
 
         var fullUrl = linkMatch[1];
-        var slug = fullUrl.replace(_vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkudmMv"), "").replace(/\/$/, "");
+        var slug = fullUrl.replace(_vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkuY3gv"), "").replace(/\/$/, "");
 
         // Extract Title
         var titleMatch = itemHtml.match(/title="([^"]+)"/i) ||
@@ -250,7 +250,7 @@ function parseMovieDetail(html) {
         while ((cMatch = chapterRegex.exec(html)) !== null) {
             var cUrl = cMatch[1];
             var cTitle = PluginUtils.cleanText(cMatch[2]);
-            var cSlug = cUrl.replace(_vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkudmMv"), "").replace(/\/$/, "");
+            var cSlug = cUrl.replace(_vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkuY3gv"), "").replace(/\/$/, "");
 
             chapters.push({
                 id: cUrl, // Using full URL as ID for reader extraction
@@ -324,7 +324,7 @@ function parseDetailResponse(html) {
             images: images,
             headers: {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-                "Referer": _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkudmMv")
+                "Referer": _vaxB64Decode("aHR0cHM6Ly9zYXloZW50YWkuY3gv")
             }
         });
     } catch (e) {

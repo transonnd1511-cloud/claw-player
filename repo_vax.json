@@ -67,7 +67,7 @@
     {
       "id": "ext_comic_s",
       "name": "Manga Plus (S)",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "scriptUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins_vax/ext_s_vax.js",
       "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/feat/claw-media-v1/assets/logo/claw-media-logo.png"
     },

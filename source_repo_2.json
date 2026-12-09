@@ -5,7 +5,6 @@
   "author": "transonnd1511-cloud",
   "lockVersion": true,
   "isExtended": true,
-  "accessCode": "7890",
   "sourceUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo_2.json",
   "plugins": [
     {
@@ -28,15 +27,15 @@
       "id": "sayhentai",
       "name": "SayHentai",
       "type": "comic",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "isExtended": true,
-      "iconUrl": "https://sayhentai.world/favicon-32x32.png",
+      "iconUrl": "https://sayhentai.cx/favicon.ico",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/sayhentai_plugin.js",
       "config": {
-        "baseUrl": "https://sayhentai.vc",
+        "baseUrl": "https://sayhentai.cx",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "referer": "https://sayhentai.vc/"
+        "referer": "https://sayhentai.cx/"
       }
     },
     {

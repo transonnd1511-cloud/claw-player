@@ -6,12 +6,12 @@
 function getConfig() {
   const cfg = (typeof Claw !== 'undefined' && Claw.config) ? Claw.config : {};
   return {
-    baseUrl: String(cfg.baseUrl || 'https://sayhentai.vc').replace(/\/+$/, ''),
+    baseUrl: String(cfg.baseUrl || 'https://sayhentai.cx').replace(/\/+$/, ''),
     userAgent: String(
       cfg.userAgent ||
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
     ),
-    referer: String(cfg.referer || 'https://sayhentai.vc/'),
+    referer: String(cfg.referer || 'https://sayhentai.cx/'),
   };
 }
 
