@@ -71,6 +71,7 @@ class HostBridge {
 
   final List<PluginLogEntry> _logs = [];
   final List<HttpTraceEntry> _httpTraces = [];
+  final Map<String, dynamic> _configOverrides = {};
 
   /// Recorded `Claw.log` entries in chronological order.
   List<PluginLogEntry> get logs => List<PluginLogEntry>.unmodifiable(_logs);
@@ -78,6 +79,20 @@ class HostBridge {
   /// Recorded `Claw.http` request traces in chronological order.
   List<HttpTraceEntry> get httpTraces =>
       List<HttpTraceEntry>.unmodifiable(_httpTraces);
+
+  /// Config overrides discovered during execution (e.g. redirected `baseUrl`
+  /// or explicit `Claw.saveConfigOverride(...)` calls).
+  Map<String, dynamic> get configOverrides =>
+      Map<String, dynamic>.unmodifiable(_configOverrides);
+
+  /// Records partial config overrides to be persisted for this plugin.
+  void recordConfigOverride(Map<String, dynamic> overrides) {
+    for (final entry in overrides.entries) {
+      if (entry.value != null) {
+        _configOverrides[entry.key] = entry.value;
+      }
+    }
+  }
 
   /// Performs an HTTP GET request and returns `{ status, headers, body }`.
   Future<Map<String, dynamic>> httpGet(
@@ -118,6 +133,8 @@ class HostBridge {
       stopwatch.stop();
 
       final statusCode = response.statusCode ?? 0;
+      final finalUri = response.realUri;
+      _detectBaseUrlRedirect(url, finalUri, statusCode);
       _httpTraces.add(
         HttpTraceEntry(
           method: method,
@@ -139,6 +156,7 @@ class HostBridge {
 
       return {
         'status': statusCode,
+        'url': finalUri.toString(),
         'headers': flatHeaders,
         'body': bodyString,
       };
@@ -158,6 +176,43 @@ class HostBridge {
       );
       rethrow;
     }
+  }
+
+  void _detectBaseUrlRedirect(String requestUrl, Uri finalUri, int statusCode) {
+    if (statusCode < 200 || statusCode >= 400) return;
+    final rawBase = config['baseUrl']?.toString().trim() ?? '';
+    if (rawBase.isEmpty) return;
+
+    final configuredBase = Uri.tryParse(rawBase);
+    final requested = Uri.tryParse(requestUrl);
+    if (configuredBase == null ||
+        requested == null ||
+        !configuredBase.hasAuthority ||
+        !finalUri.hasAuthority) {
+      return;
+    }
+
+    if (requested.scheme != configuredBase.scheme ||
+        requested.host != configuredBase.host) {
+      return;
+    }
+
+    final newOrigin =
+        '${finalUri.scheme}://${finalUri.host}${finalUri.hasPort ? ':${finalUri.port}' : ''}';
+    final oldOrigin =
+        '${configuredBase.scheme}://${configuredBase.host}${configuredBase.hasPort ? ':${configuredBase.port}' : ''}';
+    if (newOrigin == oldOrigin) return;
+
+    _configOverrides['baseUrl'] = newOrigin;
+    final currentReferer = config['referer']?.toString().trim() ?? '';
+    if (currentReferer.contains(configuredBase.host)) {
+      _configOverrides['referer'] = '$newOrigin/';
+    }
+    final currentBrand = config['brandParam']?.toString().trim() ?? '';
+    if (currentBrand == configuredBase.host) {
+      _configOverrides['brandParam'] = finalUri.host;
+    }
+    log('info', 'Auto-detected domain change: $oldOrigin -> $newOrigin');
   }
 
   /// Queries [htmlContent] with [cssSelector] and returns a list of

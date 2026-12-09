@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:claw_media/core/plugin_engine/host_bridge.dart';
 import 'package:claw_media/core/plugin_engine/iptv_parser.dart';
 import 'package:claw_media/core/plugin_engine/js_plugin_runtime.dart';
@@ -261,6 +263,22 @@ class PluginRepository {
       args: args,
       timeout: _resolveTimeout(config),
     );
+    if (result.configOverrides.isNotEmpty) {
+      final existingOverrides = _decodeOverrideMap(plugin.overrideConfigJson);
+      final merged = <String, dynamic>{
+        ...existingOverrides,
+        ...result.configOverrides,
+      };
+      try {
+        await _repoManager.saveConfigOverride(
+          plugin.repoUrl,
+          plugin.pluginId,
+          merged,
+        );
+      } catch (_) {
+        // Best-effort persistence; never fail the active plugin call.
+      }
+    }
     try {
       return parse(result.data);
     } catch (error) {
@@ -272,6 +290,21 @@ class PluginRepository {
         httpTraces: result.httpTraces,
       );
     }
+  }
+
+  Map<String, dynamic> _decodeOverrideMap(String? rawJson) {
+    if (rawJson == null || rawJson.trim().isEmpty) {
+      return const {};
+    }
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is Map) {
+        return decoded.map((k, v) => MapEntry(k.toString(), v));
+      }
+    } catch (_) {
+      // Ignore malformed stored override JSON.
+    }
+    return const {};
   }
 
   List<IptvChannel> _parseJsChannels(dynamic data) {

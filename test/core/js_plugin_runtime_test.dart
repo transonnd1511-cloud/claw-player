@@ -149,6 +149,22 @@ void main() {
       expect(bridge.htmlSelectFirst(sampleHtml, '.does-not-exist'), isNull);
     });
 
+    test('recordConfigOverride stores discovered overrides and httpGet exposes final url', () async {
+      adapter = _MockHttpClientAdapter((options) async {
+        return ResponseBody.fromString('ok', 200);
+      });
+      dio.httpClientAdapter = adapter;
+      bridge = HostBridge(dio, config: const {'baseUrl': 'https://example.com'});
+
+      final res = await bridge.httpGet('https://example.com/list');
+      expect(res['status'], 200);
+      expect(res['url'], 'https://example.com/list');
+      expect(bridge.configOverrides, isEmpty);
+
+      bridge.recordConfigOverride({'baseUrl': 'https://new-mirror.com'});
+      expect(bridge.configOverrides, {'baseUrl': 'https://new-mirror.com'});
+    });
+
     test('md5Hex, base64EncodeStr, base64DecodeStr work with UTF-8', () {
       expect(bridge.md5Hex('hello'), '5d41402abc4b2a76b9719d911017c592');
 

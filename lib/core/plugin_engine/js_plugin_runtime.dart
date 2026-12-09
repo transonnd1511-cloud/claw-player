@@ -32,12 +32,14 @@ class PluginCallResult<T> {
     required this.logs,
     required this.httpTraces,
     required this.durationMs,
+    this.configOverrides = const {},
   });
 
   final T data;
   final List<PluginLogEntry> logs;
   final List<HttpTraceEntry> httpTraces;
   final int durationMs;
+  final Map<String, dynamic> configOverrides;
 }
 
 /// Executes JavaScript media plugins inside an isolated QuickJS/JSC sandbox
@@ -119,6 +121,7 @@ class JsPluginRuntime {
         logs: bridge.logs,
         httpTraces: bridge.httpTraces,
         durationMs: stopwatch.elapsedMilliseconds,
+        configOverrides: bridge.configOverrides,
       );
     } finally {
       pumpTimer?.cancel();
@@ -226,6 +229,12 @@ class JsPluginRuntime {
       final level = map['level'] as String? ?? 'info';
       final message = map['message'] as String? ?? '';
       bridge.log(level, message);
+      return null;
+    });
+
+    runtime.onMessage('__clawSaveConfigOverride', (dynamic rawArgs) {
+      final map = _asStringKeyMap(rawArgs);
+      bridge.recordConfigOverride(map);
       return null;
     });
   }
@@ -409,6 +418,11 @@ globalThis.Claw = {
         ? 'undefined'
         : (typeof message === 'string' ? message : JSON.stringify(message))
     }));
+  },
+  saveConfigOverride: function(overrides) {
+    if (overrides && typeof overrides === 'object') {
+      sendMessage('__clawSaveConfigOverride', JSON.stringify(overrides));
+    }
   }
 };
 ''';
