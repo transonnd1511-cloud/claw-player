@@ -217,12 +217,21 @@ async function getDetail(id) {
   const hlsM = html.match(/https:\/\/vod-stream\.nhk\.jp\/[^\s"'<>]+\.m3u8/i);
   const mp3M = html.match(/\/nhkworld\/[^\s"'<>]+\.mp3/i);
 
-  const servers = [];
+  const videoUrl = `${baseUrl}${langPath}/video/${lessonId}.html`;
+
+  const servers = [
+    {
+      name: 'Video Tình Huống (WebView)',
+      episodes: [
+        { id: `embed::${videoUrl}`, name: `Video Bài ${Number(lessonId)}` },
+      ],
+    },
+  ];
   if (hlsM) {
     servers.push({
-      name: 'Video Bài Học (HLS)',
+      name: 'Audio Bài Học (HLS)',
       episodes: [
-        { id: `hls::${hlsM[0]}`, name: `Video Bài ${Number(lessonId)}` },
+        { id: `hls::${hlsM[0]}`, name: `Audio HLS Bài ${Number(lessonId)}` },
       ],
     });
   }
@@ -230,7 +239,7 @@ async function getDetail(id) {
     servers.push({
       name: 'Audio MP3',
       episodes: [
-        { id: `mp3::${resolveUrl(mp3M[0], baseUrl)}`, name: `Audio Bài ${Number(lessonId)}` },
+        { id: `mp3::${resolveUrl(mp3M[0], baseUrl)}`, name: `Audio MP3 Bài ${Number(lessonId)}` },
       ],
     });
   }
@@ -250,13 +259,28 @@ async function getDetail(id) {
 async function getStream(episodeId) {
   const { baseUrl, userAgent } = getConfig();
   const raw = String(episodeId || '').trim();
+  if (raw.startsWith('embed::')) {
+    return {
+      streams: [
+        {
+          url: raw.slice(7),
+          quality: 'Video Tình Huống',
+          type: 'embed',
+          headers: {
+            'User-Agent': userAgent,
+            Referer: `${baseUrl}/`,
+          },
+        },
+      ],
+    };
+  }
   if (raw.startsWith('hls::')) {
     return {
       streams: [
         {
           url: raw.slice(5),
-          quality: 'Video HLS',
-          type: 'hls',
+          quality: 'Audio HLS',
+          type: 'audio',
           headers: {
             'User-Agent': userAgent,
             Referer: `${baseUrl}/`,
