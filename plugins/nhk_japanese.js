@@ -271,7 +271,7 @@ async function getStream(episodeId) {
         {
           url: raw.slice(5),
           quality: 'Audio MP3',
-          type: 'mp4',
+          type: 'audio',
           headers: {
             'User-Agent': userAgent,
             Referer: `${baseUrl}/`,

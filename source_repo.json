@@ -124,7 +124,7 @@
       "id": "nhk-japanese-bilingual",
       "name": "NHK Học Tiếng Nhật",
       "type": "bilingual",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "iconUrl": "https://www3.nhk.or.jp/nhkworld/common/site_images/nw_webapp_152x152.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/nhk_japanese.js",
