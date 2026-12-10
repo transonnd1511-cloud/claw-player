@@ -115,6 +115,17 @@ class SyncBundle {
       };
 }
 
+/// Candidate repositories and customized plugins available to export.
+class SyncExportCandidates {
+  const SyncExportCandidates({
+    required this.repos,
+    required this.plugins,
+  });
+
+  final List<Repository> repos;
+  final List<PluginsCacheData> plugins;
+}
+
 /// Summary returned after applying a [SyncBundle] locally.
 class SyncImportResult {
   const SyncImportResult({
@@ -139,13 +150,51 @@ class SyncBundleService {
   final RepoManagerService _repoManager;
   final Dio _dio;
 
-  /// Exports all installed repos and any customized plugin states/overrides.
-  Future<SyncBundle> exportBundle() async {
+  /// Stable composite key identifying a plugin entry within a repository.
+  static String pluginKey(String repoUrl, String pluginId) =>
+      '$repoUrl::$pluginId';
+
+  /// Lists all installed repositories and all plugins that have a custom
+  /// override config or are disabled, so the user can choose which to share.
+  Future<SyncExportCandidates> listExportCandidates() async {
+    final repos = await _db.select(_db.repositories).get();
+    final allPlugins = await _db.select(_db.pluginsCache).get();
+    final customPlugins = <PluginsCacheData>[];
+    for (final plugin in allPlugins) {
+      final rawOverride = plugin.overrideConfigJson;
+      var hasOverride = false;
+      if (rawOverride != null && rawOverride.trim().isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawOverride);
+          if (decoded is Map && decoded.isNotEmpty) {
+            hasOverride = true;
+          }
+        } catch (_) {
+          // Ignore malformed override JSON.
+        }
+      }
+      if (hasOverride || !plugin.enabled) {
+        customPlugins.add(plugin);
+      }
+    }
+    return SyncExportCandidates(repos: repos, plugins: customPlugins);
+  }
+
+  /// Exports installed repos and customized plugin states/overrides,
+  /// optionally filtered by [selectedRepoUrls] and [selectedPluginKeys].
+  Future<SyncBundle> exportBundle({
+    Set<String>? selectedRepoUrls,
+    Set<String>? selectedPluginKeys,
+  }) async {
     final repos = await _db.select(_db.repositories).get();
     final allPlugins = await _db.select(_db.pluginsCache).get();
 
     final pluginConfigs = <SyncPluginEntry>[];
     for (final plugin in allPlugins) {
+      if (selectedPluginKeys != null &&
+          !selectedPluginKeys.contains(pluginKey(plugin.repoUrl, plugin.pluginId))) {
+        continue;
+      }
       Map<String, dynamic>? overrideMap;
       final rawOverride = plugin.overrideConfigJson;
       if (rawOverride != null && rawOverride.trim().isNotEmpty) {
@@ -174,7 +223,8 @@ class SyncBundleService {
     return SyncBundle(
       repos: [
         for (final r in repos)
-          SyncRepoEntry(url: r.url, isEnabled: r.enabled),
+          if (selectedRepoUrls == null || selectedRepoUrls.contains(r.url))
+            SyncRepoEntry(url: r.url, isEnabled: r.enabled),
       ],
       pluginConfigs: pluginConfigs,
     );
@@ -248,8 +298,13 @@ class SyncBundleService {
   }
 
   /// Applies [bundle] by adding missing repositories and restoring plugin
-  /// `overrideConfigJson` and enabled states.
-  Future<SyncImportResult> importBundle(SyncBundle bundle) async {
+  /// `overrideConfigJson` and enabled states, optionally filtered by
+  /// [selectedRepoUrls] and [selectedPluginKeys].
+  Future<SyncImportResult> importBundle(
+    SyncBundle bundle, {
+    Set<String>? selectedRepoUrls,
+    Set<String>? selectedPluginKeys,
+  }) async {
     final existingRepos = await _db.select(_db.repositories).get();
     final existingUrls = {for (final r in existingRepos) r.url};
     var addedRepos = 0;
@@ -257,6 +312,9 @@ class SyncBundleService {
     final errors = <String>[];
 
     for (final repo in bundle.repos) {
+      if (selectedRepoUrls != null && !selectedRepoUrls.contains(repo.url)) {
+        continue;
+      }
       try {
         if (!existingUrls.contains(repo.url)) {
           await _repoManager.addRepository(repo.url);
@@ -269,6 +327,10 @@ class SyncBundleService {
     }
 
     for (final cfg in bundle.pluginConfigs) {
+      final key = pluginKey(cfg.repoUrl, cfg.pluginId);
+      if (selectedPluginKeys != null && !selectedPluginKeys.contains(key)) {
+        continue;
+      }
       try {
         if (cfg.overrideConfig != null && cfg.overrideConfig!.isNotEmpty) {
           await _repoManager.saveConfigOverride(
@@ -291,10 +353,17 @@ class SyncBundleService {
     );
   }
 
-  /// Pushes the local [SyncBundle] to a LAN receiver URL (typically displayed
-  /// as a QR code on Smart TV).
-  Future<void> pushBundleToLanUrl(String lanUrl) async {
-    final bundle = await exportBundle();
+  /// Pushes a [SyncBundle] (filtered by [selectedRepoUrls] and
+  /// [selectedPluginKeys] when provided) to a LAN receiver URL.
+  Future<void> pushBundleToLanUrl(
+    String lanUrl, {
+    Set<String>? selectedRepoUrls,
+    Set<String>? selectedPluginKeys,
+  }) async {
+    final bundle = await exportBundle(
+      selectedRepoUrls: selectedRepoUrls,
+      selectedPluginKeys: selectedPluginKeys,
+    );
     final response = await _dio.post<dynamic>(
       lanUrl,
       data: jsonEncode(bundle.toJson()),

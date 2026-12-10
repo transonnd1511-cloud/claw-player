@@ -93,4 +93,121 @@ void main() {
       {'baseUrl': 'https://new.com'},
     );
   });
+
+  test('selective exportBundle and importBundle filter repos and plugin configs',
+      () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final dio = Dio();
+    final repoManager = RepoManagerService(db, dio);
+    final syncService = SyncBundleService(db, repoManager, dio);
+
+    await db.into(db.repositories).insert(
+          RepositoriesCompanion.insert(
+            url: 'https://example.com/repo1.json',
+            repoId: 'r1',
+            repoName: 'Repo 1',
+            rawManifestJson:
+                '{"schemaVersion":1,"repoId":"r1","repoName":"Repo 1","plugins":[]}',
+          ),
+        );
+    await db.into(db.repositories).insert(
+          RepositoriesCompanion.insert(
+            url: 'https://example.com/repo2.json',
+            repoId: 'r2',
+            repoName: 'Repo 2',
+            rawManifestJson:
+                '{"schemaVersion":1,"repoId":"r2","repoName":"Repo 2","plugins":[]}',
+          ),
+        );
+    await db.into(db.pluginsCache).insert(
+          PluginsCacheCompanion.insert(
+            repoUrl: 'https://example.com/repo1.json',
+            pluginId: 'p1',
+            name: 'Plugin 1',
+            type: 'movie',
+            format: 'js',
+            version: '1.0.0',
+            entryUrl: 'https://example.com/p1.js',
+            scriptPayload: 'module.exports = {};',
+            defaultConfigJson: '{"baseUrl":"https://old1.com"}',
+          ),
+        );
+    await db.into(db.pluginsCache).insert(
+          PluginsCacheCompanion.insert(
+            repoUrl: 'https://example.com/repo2.json',
+            pluginId: 'p2',
+            name: 'Plugin 2',
+            type: 'movie',
+            format: 'js',
+            version: '1.0.0',
+            entryUrl: 'https://example.com/p2.js',
+            scriptPayload: 'module.exports = {};',
+            defaultConfigJson: '{"baseUrl":"https://old2.com"}',
+          ),
+        );
+    await repoManager.saveConfigOverride(
+      'https://example.com/repo1.json',
+      'p1',
+      {'baseUrl': 'https://one.com'},
+    );
+    await repoManager.saveConfigOverride(
+      'https://example.com/repo2.json',
+      'p2',
+      {'baseUrl': 'https://two.com'},
+    );
+
+    final candidates = await syncService.listExportCandidates();
+    expect(candidates.repos, hasLength(2));
+    expect(candidates.plugins, hasLength(2));
+
+    final filtered = await syncService.exportBundle(
+      selectedRepoUrls: {'https://example.com/repo1.json'},
+      selectedPluginKeys: {
+        SyncBundleService.pluginKey('https://example.com/repo2.json', 'p2'),
+      },
+    );
+    expect(filtered.repos.map((r) => r.url), ['https://example.com/repo1.json']);
+    expect(filtered.pluginConfigs.map((p) => p.pluginId), ['p2']);
+
+    // Verify selective importBundle only applies the selected plugin override.
+    const incoming = SyncBundle(
+      repos: [
+        SyncRepoEntry(url: 'https://example.com/repo1.json', isEnabled: true),
+      ],
+      pluginConfigs: [
+        SyncPluginEntry(
+          repoUrl: 'https://example.com/repo1.json',
+          pluginId: 'p1',
+          isEnabled: true,
+          overrideConfig: {'baseUrl': 'https://updated1.com'},
+        ),
+        SyncPluginEntry(
+          repoUrl: 'https://example.com/repo2.json',
+          pluginId: 'p2',
+          isEnabled: true,
+          overrideConfig: {'baseUrl': 'https://updated2.com'},
+        ),
+      ],
+    );
+
+    final importResult = await syncService.importBundle(
+      incoming,
+      selectedRepoUrls: const {},
+      selectedPluginKeys: {
+        SyncBundleService.pluginKey('https://example.com/repo1.json', 'p1'),
+      },
+    );
+    expect(importResult.addedRepos, 0);
+    expect(importResult.updatedPlugins, 1);
+
+    final p1 = await (db.select(db.pluginsCache)
+          ..where((t) => t.pluginId.equals('p1')))
+        .getSingle();
+    final p2 = await (db.select(db.pluginsCache)
+          ..where((t) => t.pluginId.equals('p2')))
+        .getSingle();
+    expect(p1.overrideConfigJson, contains('https://updated1.com'));
+    expect(p2.overrideConfigJson, contains('https://two.com'));
+  });
 }
