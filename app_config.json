@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.11",
+    "latestVersion": "1.0.12",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Dedicated Audio Player UI for audio-only streams (type: audio / .mp3 / .m4a / .ogg) separated from video playback.",
+    "changelog": "Chọn lọc nguồn & config khi chia sẻ/nhập qua QR hoặc LAN, cùng giao diện chia sẻ toàn màn hình tối ưu cho điện thoại.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.11/claw-media-v1.0.11.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.11/claw-media-v1.0.11.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.12/claw-media-v1.0.12.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.12/claw-media-v1.0.12.apk"
     }
   }
 }
