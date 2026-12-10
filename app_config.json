@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.9",
+    "latestVersion": "1.0.10",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Auto-cleanup old cached APK installers on startup/update, and auto-persist redirected plugin domains into config override.",
+    "changelog": "Cross-platform QR & LAN Share in Sources to transfer repos and plugin config overrides between Android, Smart TV, and Desktop.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.9/claw-media-v1.0.9.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.9/claw-media-v1.0.9.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.10/claw-media-v1.0.10.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.10/claw-media-v1.0.10.apk"
     }
   }
 }
