@@ -250,6 +250,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   bool get _isIptv => widget.channels.isNotEmpty;
 
+  bool get _isAudioOnly =>
+      !_isIptv && (_activeStream?.isAudio ?? false);
+
   bool get _isMobilePlatform =>
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
@@ -337,7 +340,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       _pendingInitialSeek = true;
     }
 
-    if (_isMobilePlatform) {
+    if (_isMobilePlatform && !_isAudioOnly) {
       _isFullscreen = true;
       _applyPreferredOrientations(const [
         DeviceOrientation.landscapeLeft,
@@ -583,7 +586,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   void _scheduleOsdHide() {
     _osdTimer?.cancel();
-    if (_isLocked || !_osdVisible || !_isPlaying) return;
+    if (_isAudioOnly || _isLocked || !_osdVisible || !_isPlaying) return;
     _osdTimer = Timer(_osdAutoHideDelay, () {
       if (!mounted) return;
       setState(() => _osdVisible = false);
@@ -1754,7 +1757,130 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     );
   }
 
+  Widget _buildAudioSurface(BuildContext context) {
+    final theme = Theme.of(context);
+    final posterUrl = widget.posterUrl?.trim();
+    final hasPoster = posterUrl != null && posterUrl.isNotEmpty;
+
+    return Container(
+      key: const Key('audio-player-surface'),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFF0B0F17),
+            Color(0xFF111C2E),
+            Color(0xFF0B0F17),
+          ],
+        ),
+      ),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 64, 24, 140),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 176,
+                height: 176,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  color: const Color(0xFF162235),
+                  boxShadow: [
+                    BoxShadow(
+                      color: theme.colorScheme.primary.withValues(alpha: 0.22),
+                      blurRadius: 28,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: hasPoster
+                    ? Image.network(
+                        posterUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Icon(
+                          Icons.headphones_rounded,
+                          size: 64,
+                          color: theme.colorScheme.primary,
+                        ),
+                      )
+                    : Icon(
+                        Icons.headphones_rounded,
+                        size: 64,
+                        color: theme.colorScheme.primary,
+                      ),
+              ),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.graphic_eq_rounded,
+                      size: 14,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      'AUDIO',
+                      style: TextStyle(
+                        color: theme.colorScheme.primary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                _displayTitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (_displaySubtitle != null &&
+                  _displaySubtitle!.trim().isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _displaySubtitle!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: Colors.white70,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildVideoSurface() {
+    if (_isAudioOnly) {
+      return _buildAudioSurface(context);
+    }
     Widget surface;
     if (_videoController != null) {
       final video = mkv.Video(
@@ -2118,26 +2244,28 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                         },
                       ),
                     ),
-                    IconButton(
-                      key: const Key('player-cc-import-button'),
-                      tooltip: 'Import subtitle (.srt, .vtt, .ass)',
-                      color: Colors.white,
-                      onPressed: () => unawaited(_pickLocalSubtitleFile()),
-                      icon: const Icon(Icons.upload_file),
-                    ),
-                    IconButton(
-                      key: const Key('player-fullscreen-button'),
-                      tooltip: _isFullscreen
-                          ? 'Exit Fullscreen (F)'
-                          : 'Fullscreen (F)',
-                      color: Colors.white,
-                      onPressed: _toggleFullscreen,
-                      icon: Icon(
-                        _isFullscreen
-                            ? Icons.fullscreen_exit
-                            : Icons.fullscreen,
+                    if (!_isAudioOnly)
+                      IconButton(
+                        key: const Key('player-cc-import-button'),
+                        tooltip: 'Import subtitle (.srt, .vtt, .ass)',
+                        color: Colors.white,
+                        onPressed: () => unawaited(_pickLocalSubtitleFile()),
+                        icon: const Icon(Icons.upload_file),
                       ),
-                    ),
+                    if (!_isAudioOnly)
+                      IconButton(
+                        key: const Key('player-fullscreen-button'),
+                        tooltip: _isFullscreen
+                            ? 'Exit Fullscreen (F)'
+                            : 'Fullscreen (F)',
+                        color: Colors.white,
+                        onPressed: _toggleFullscreen,
+                        icon: Icon(
+                          _isFullscreen
+                              ? Icons.fullscreen_exit
+                              : Icons.fullscreen,
+                        ),
+                      ),
                     IconButton(
                       key: const Key('player-lock-button'),
                       tooltip: 'Lock screen',
@@ -2244,12 +2372,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                                 icon: const Icon(Icons.speed, size: 18),
                                 label: Text('${_playbackSpeed}x'),
                               ),
-                            OutlinedButton.icon(
-                              key: const Key('player-aspect-button'),
-                              onPressed: _cycleAspectPreset,
-                              icon: const Icon(Icons.aspect_ratio, size: 18),
-                              label: Text(_aspectPreset.label),
-                            ),
+                            if (!_isAudioOnly)
+                              OutlinedButton.icon(
+                                key: const Key('player-aspect-button'),
+                                onPressed: _cycleAspectPreset,
+                                icon: const Icon(Icons.aspect_ratio, size: 18),
+                                label: Text(_aspectPreset.label),
+                              ),
                             if (!_isIptv && widget.episodes.isNotEmpty)
                               OutlinedButton.icon(
                                 key: const Key('player-episodes-button'),
@@ -2265,17 +2394,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                                   _activeStream?.quality ?? 'Quality',
                                 ),
                               ),
-                            OutlinedButton.icon(
-                              key: const Key('player-cc-button'),
-                              onPressed: _showSubtitleSelector,
-                              icon: Icon(
-                                _isCcEnabled
-                                    ? Icons.closed_caption
-                                    : Icons.closed_caption_off,
-                                size: 18,
+                            if (!_isAudioOnly)
+                              OutlinedButton.icon(
+                                key: const Key('player-cc-button'),
+                                onPressed: _showSubtitleSelector,
+                                icon: Icon(
+                                  _isCcEnabled
+                                      ? Icons.closed_caption
+                                      : Icons.closed_caption_off,
+                                  size: 18,
+                                ),
+                                label: Text(_ccButtonLabel()),
                               ),
-                              label: Text(_ccButtonLabel()),
-                            ),
                           ];
 
                           if (alignmentMode == 'center') {

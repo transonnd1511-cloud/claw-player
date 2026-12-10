@@ -405,6 +405,7 @@ class StreamSource {
     required this.url,
     this.quality,
     this.isEmbed = false,
+    this.isAudio = false,
     this.headers = const {},
     this.subtitles = const [],
   });
@@ -412,15 +413,33 @@ class StreamSource {
   factory StreamSource.fromJson(Map<String, dynamic> json) =>
       _fromJson(json, '');
 
+  static bool _hasAudioExtension(String url) {
+    final clean = url.split('?').first.split('#').first.toLowerCase();
+    return clean.endsWith('.mp3') ||
+        clean.endsWith('.m4a') ||
+        clean.endsWith('.aac') ||
+        clean.endsWith('.ogg') ||
+        clean.endsWith('.opus') ||
+        clean.endsWith('.flac') ||
+        clean.endsWith('.wav');
+  }
+
   static StreamSource _fromJson(Map<String, dynamic> json, String prefix) {
     final typeRaw = optionalString(json, 'type', prefix: prefix);
-    final isEmbed = typeRaw == 'embed' ||
+    final typeLower = typeRaw?.trim().toLowerCase();
+    final url = requireString(json, 'url', prefix: prefix, nonEmpty: true);
+    final isEmbed = typeLower == 'embed' ||
         json['isEmbed'] == true ||
         json['embed'] == true;
+    final isAudio = !isEmbed &&
+        (typeLower == 'audio' ||
+            json['isAudio'] == true ||
+            _hasAudioExtension(url));
     return StreamSource(
-      url: requireString(json, 'url', prefix: prefix, nonEmpty: true),
+      url: url,
       quality: optionalString(json, 'quality', prefix: prefix),
       isEmbed: isEmbed,
+      isAudio: isAudio,
       headers: optionalStringMap(json, 'headers', prefix: prefix),
       subtitles: parseModelList(
         json,
@@ -435,13 +454,14 @@ class StreamSource {
   final String url;
   final String? quality;
   final bool isEmbed;
+  final bool isAudio;
   final Map<String, String> headers;
   final List<SubtitleTrack> subtitles;
 
   Map<String, dynamic> toJson() => {
         'url': url,
         if (quality != null) 'quality': quality,
-        if (isEmbed) 'type': 'embed',
+        if (isEmbed) 'type': 'embed' else if (isAudio) 'type': 'audio',
         'headers': headers,
         'subtitles': subtitles.map((sub) => sub.toJson()).toList(),
       };

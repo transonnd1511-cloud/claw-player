@@ -775,4 +775,37 @@ Second line
       );
     },
   );
+
+  testWidgets(
+    'audio StreamSource parses type=audio/.mp3 and renders audio-only surface without video controls',
+    (tester) async {
+      final parsedByExt = StreamSource.fromJson({
+        'url': 'https://www3.nhk.or.jp/nhkworld/lesson/vi/mp3/audio_lesson_01.mp3',
+        'quality': 'Audio MP3',
+      });
+      expect(parsedByExt.isAudio, isTrue);
+
+      final parsedByType = StreamSource.fromJson({
+        'url': 'https://cdn.example.com/stream',
+        'quality': 'Audio',
+        'type': 'audio',
+      });
+      expect(parsedByType.isAudio, isTrue);
+
+      final fakePlatform = _FakePlatformPlayer();
+      await tester.pumpWidget(
+        buildPlayer(
+          fakePlatform,
+          streams: [parsedByExt],
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('audio-player-surface')), findsOneWidget);
+      expect(find.text('AUDIO'), findsOneWidget);
+      expect(find.byKey(const Key('player-aspect-button')), findsNothing);
+      expect(find.byKey(const Key('player-fullscreen-button')), findsNothing);
+      expect(find.byKey(const Key('player-cc-button')), findsNothing);
+    },
+  );
 }
