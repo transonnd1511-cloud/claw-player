@@ -9,6 +9,7 @@ import 'package:claw_media/core/plugin_engine/js_plugin_runtime.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/repo_manager_service.dart';
 import 'package:claw_media/core/repo_manager/source_group_catalog.dart';
+import 'package:claw_media/core/repo_manager/sync_bundle_service.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/core/storage/app_preferences.dart';
@@ -157,6 +158,15 @@ final appUpdaterProvider = Provider<AppUpdater>((ref) {
 final repoManagerProvider = Provider<RepoManagerService>((ref) {
   return RepoManagerService(
     ref.watch(appDatabaseProvider),
+    ref.watch(dioProvider),
+  );
+});
+
+/// Exports and imports cross-device QR / LAN sync bundles.
+final syncBundleServiceProvider = Provider<SyncBundleService>((ref) {
+  return SyncBundleService(
+    ref.watch(appDatabaseProvider),
+    ref.watch(repoManagerProvider),
     ref.watch(dioProvider),
   );
 });
@@ -434,7 +444,7 @@ final favoritesListProvider = FutureProvider<List<FavoriteEntry>>((ref) {
   return ref.watch(appDatabaseProvider).getFavorites();
 });
 
-const String fallbackAppVersion = '1.0.9';
+const String fallbackAppVersion = '1.0.10';
 
 /// Resolves the running app semantic version (`X.Y.Z`), falling back to
 /// [fallbackAppVersion] in headless/test environments.

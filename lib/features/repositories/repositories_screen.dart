@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/features/repositories/qr_share_sheet.dart';
 import 'package:claw_media/shared/adaptive_ui/plugin_logo_avatar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -220,6 +221,16 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
         appBar: AppBar(
           title: const Text('Sources & Repositories'),
           actions: [
+            IconButton(
+              key: const Key('sources-qr-share-button'),
+              tooltip: 'Chia sẻ / Nhận qua QR',
+              onPressed: () => showQrShareDialog(
+                context: context,
+                ref: ref,
+                onSynced: _invalidatePluginProviders,
+              ),
+              icon: const Icon(Icons.qr_code_2_rounded),
+            ),
             TextButton.icon(
               onPressed: () => _openPlayground(),
               icon: const Icon(Icons.terminal),
