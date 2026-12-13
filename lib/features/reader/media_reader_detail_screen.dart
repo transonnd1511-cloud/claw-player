@@ -62,15 +62,84 @@ class _MediaReaderDetailScreenState
     super.dispose();
   }
 
+  List<Chapter> get _canonicalChapters {
+    final chapters = _detail?.chapters ?? const <Chapter>[];
+    return _normalizeAscendingChapters(chapters);
+  }
+
+  static final RegExp _keywordChapterNumRegex = RegExp(
+    r'(?:chapter|chương|chuong|ch|tập|tap|ep|episode|trang|page)\s*[:.#-]?\s*(\d+(?:\.\d+)?)',
+    caseSensitive: false,
+  );
+  static final RegExp _fallbackNumberRegex = RegExp(r'(\d+(?:\.\d+)?)');
+
+  static double? _extractChapterNumber(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return null;
+    final keywordMatch = _keywordChapterNumRegex.firstMatch(trimmed);
+    if (keywordMatch != null) {
+      return double.tryParse(keywordMatch.group(1)!);
+    }
+    final fallbackMatch = _fallbackNumberRegex.firstMatch(trimmed);
+    if (fallbackMatch != null) {
+      return double.tryParse(fallbackMatch.group(1)!);
+    }
+    return null;
+  }
+
+  static String? _extractChapterNumberLabel(String name) {
+    final numVal = _extractChapterNumber(name);
+    if (numVal == null) return null;
+    if (numVal == numVal.truncateToDouble()) {
+      return numVal.toInt().toString();
+    }
+    return numVal.toString();
+  }
+
+  static List<Chapter> _normalizeAscendingChapters(List<Chapter> chapters) {
+    if (chapters.length < 2) return chapters;
+    double? firstNum;
+    for (final ch in chapters) {
+      firstNum = _extractChapterNumber(ch.name);
+      if (firstNum != null) break;
+    }
+    double? lastNum;
+    for (var i = chapters.length - 1; i >= 0; i--) {
+      lastNum = _extractChapterNumber(chapters[i].name);
+      if (lastNum != null) break;
+    }
+    if (firstNum != null && lastNum != null && firstNum > lastNum) {
+      return chapters.reversed.toList(growable: false);
+    }
+    return chapters;
+  }
+
+  static String _formatChapterRangeLabel(
+    List<Chapter> displayedChapters,
+    int rangeIndex,
+  ) {
+    final start = rangeIndex * _chapterRangeSize;
+    final end = (start + _chapterRangeSize).clamp(0, displayedChapters.length);
+    if (start >= end) return '';
+
+    final firstLabel = _extractChapterNumberLabel(displayedChapters[start].name);
+    final lastLabel =
+        _extractChapterNumberLabel(displayedChapters[end - 1].name);
+    if (firstLabel != null && lastLabel != null) {
+      return firstLabel == lastLabel ? firstLabel : '$firstLabel\u2013$lastLabel';
+    }
+    return '${start + 1}\u2013$end';
+  }
+
   void _syncRangeToHistory() {
     if (_didAutoSelectHistoryRange) return;
-    final detail = _detail;
+    final canonicalChapters = _canonicalChapters;
     final lastId = _historyEntry?.lastEpisodeOrChapterId;
-    if (detail == null || lastId == null || detail.chapters.isEmpty) return;
+    if (canonicalChapters.isEmpty || lastId == null) return;
 
     final displayed = _sortDescending
-        ? detail.chapters.reversed.toList()
-        : detail.chapters;
+        ? canonicalChapters.reversed.toList()
+        : canonicalChapters;
     final idx = displayed.indexWhere((c) => c.id == lastId);
     if (idx >= 0) {
       _selectedChapterRangeIndex = idx ~/ _chapterRangeSize;
@@ -333,7 +402,7 @@ class _MediaReaderDetailScreenState
         mode != DeviceLayoutMode.mobile ||
         MediaQuery.sizeOf(context).width >= DeviceLayout.mobileBreakpoint;
 
-    final canonicalChapters = detail.chapters;
+    final canonicalChapters = _canonicalChapters;
     final displayedChapters = _sortDescending
         ? canonicalChapters.reversed.toList()
         : canonicalChapters;
@@ -437,7 +506,7 @@ class _MediaReaderDetailScreenState
                           ChoiceChip(
                             key: Key('reader-chapter-range-$i'),
                             label: Text(
-                              '${i * _chapterRangeSize + 1}\u2013${((i + 1) * _chapterRangeSize).clamp(1, displayedChapters.length)}',
+                              _formatChapterRangeLabel(displayedChapters, i),
                             ),
                             selected: i == activeRangeIndex,
                             onSelected: (_) {

@@ -247,6 +247,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   String? _playbackError;
+  bool _isScrubbing = false;
+  Timer? _seekDebounceTimer;
+  DateTime? _lastSeekAt;
 
   bool get _isIptv => widget.channels.isNotEmpty;
 
@@ -372,7 +375,12 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       _subscriptions.add(
         player.stream.playing.listen((playing) {
           if (!mounted) return;
-          setState(() => _isPlaying = playing);
+          setState(() {
+            _isPlaying = playing;
+            if (playing && _playbackError != null) {
+              _playbackError = null;
+            }
+          });
           if (playing) {
             _scheduleOsdHide();
           } else {
@@ -382,8 +390,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       );
       _subscriptions.add(
         player.stream.position.listen((position) {
-          if (!mounted) return;
-          setState(() => _position = position);
+          if (!mounted || _isScrubbing) return;
+          setState(() {
+            if (_playbackError != null &&
+                _isPlaying &&
+                position != _position &&
+                !_isOpeningMedia) {
+              _playbackError = null;
+            }
+            _position = position;
+          });
         }),
       );
       _subscriptions.add(
@@ -418,6 +434,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       _subscriptions.add(
         player.stream.error.listen((error) {
           if (!mounted || error.trim().isEmpty) return;
+          if (_isScrubbing) return;
+          final lastSeek = _lastSeekAt;
+          if (_isPlaying &&
+              lastSeek != null &&
+              DateTime.now().difference(lastSeek) < const Duration(seconds: 2)) {
+            return;
+          }
           _cancelAutoNext();
           setState(() => _playbackError = error);
         }),
@@ -679,7 +702,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (_duration > Duration.zero && target > _duration) {
       target = _duration;
     }
-    setState(() => _position = target);
+    _lastSeekAt = DateTime.now();
+    setState(() {
+      _playbackError = null;
+      _position = target;
+    });
     await _player?.seek(target);
   }
 
@@ -1378,6 +1405,24 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     }
   }
 
+  void _setVolume(double value) {
+    final clamped = value.clamp(0.0, 100.0);
+    setState(() {
+      if (clamped > 0) {
+        _volumeBeforeMute = clamped;
+      }
+      _volume = clamped;
+      _isMuted = clamped == 0;
+    });
+    unawaited(_player?.setVolume(clamped));
+  }
+
+  IconData _volumeIconData() {
+    if (_isMuted || _volume <= 0) return Icons.volume_off;
+    if (_volume < 50) return Icons.volume_down;
+    return Icons.volume_up;
+  }
+
   void _toggleFullscreen() {
     if (_isLocked) return;
     final next = !_isFullscreen;
@@ -1416,6 +1461,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _osdTimer?.cancel();
     _autoNextTimer?.cancel();
     _hudTimer?.cancel();
+    _seekDebounceTimer?.cancel();
     for (final sub in _subscriptions) {
       sub.cancel();
     }
@@ -2062,8 +2108,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Widget _buildErrorOverlay(BuildContext context) {
     return Center(
       child: Container(
+        constraints: const BoxConstraints(maxWidth: 420),
         margin: const EdgeInsets.all(24),
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         decoration: BoxDecoration(
           color: Colors.black87,
           borderRadius: BorderRadius.circular(12),
@@ -2072,9 +2119,37 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  color: Colors.amberAccent,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Stream Error',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('player-error-close-button'),
+                  tooltip: 'Dismiss',
+                  color: Colors.white70,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() => _playbackError = null),
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
             Text(
               'Playback error: $_playbackError',
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: Colors.white70),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 12),
@@ -2095,6 +2170,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     icon: const Icon(Icons.high_quality, size: 18),
                     label: const Text('Switch Quality / Server'),
                   ),
+                TextButton(
+                  key: const Key('player-error-dismiss-button'),
+                  onPressed: () => setState(() => _playbackError = null),
+                  child: const Text('Dismiss'),
+                ),
               ],
             ),
           ],
@@ -2291,15 +2371,46 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                           ),
                           Expanded(
                             child: Slider(
+                              key: const Key('player-seek-slider'),
                               value: sliderValue,
                               max: maxSeconds.toDouble(),
+                              onChangeStart: _duration.inSeconds > 0
+                                  ? (_) {
+                                      _seekDebounceTimer?.cancel();
+                                      setState(() => _isScrubbing = true);
+                                    }
+                                  : null,
                               onChanged: _duration.inSeconds > 0
                                   ? (value) {
                                       final target = Duration(
                                         seconds: value.round(),
                                       );
                                       setState(() => _position = target);
-                                      _player?.seek(target);
+                                      _seekDebounceTimer?.cancel();
+                                      _seekDebounceTimer = Timer(
+                                        const Duration(milliseconds: 250),
+                                        () {
+                                          if (!mounted || !_isScrubbing) return;
+                                          _lastSeekAt = DateTime.now();
+                                          unawaited(_player?.seek(target));
+                                        },
+                                      );
+                                      _scheduleOsdHide();
+                                    }
+                                  : null,
+                              onChangeEnd: _duration.inSeconds > 0
+                                  ? (value) {
+                                      _seekDebounceTimer?.cancel();
+                                      final target = Duration(
+                                        seconds: value.round(),
+                                      );
+                                      _lastSeekAt = DateTime.now();
+                                      setState(() {
+                                        _isScrubbing = false;
+                                        _playbackError = null;
+                                        _position = target;
+                                      });
+                                      unawaited(_player?.seek(target));
                                       _scheduleOsdHide();
                                     }
                                   : null,
@@ -2365,6 +2476,48 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                           ];
 
                           final utilityWidgets = <Widget>[
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  key: const Key('player-volume-button'),
+                                  tooltip: _isMuted || _volume == 0
+                                      ? 'Unmute'
+                                      : 'Mute',
+                                  color: Colors.white,
+                                  onPressed: () {
+                                    _toggleMute();
+                                    _scheduleOsdHide();
+                                  },
+                                  icon: Icon(_volumeIconData(), size: 20),
+                                ),
+                                SizedBox(
+                                  width: 96,
+                                  child: SliderTheme(
+                                    data: SliderTheme.of(context).copyWith(
+                                      trackHeight: 3,
+                                      thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 6,
+                                      ),
+                                      overlayShape:
+                                          const RoundSliderOverlayShape(
+                                        overlayRadius: 12,
+                                      ),
+                                    ),
+                                    child: Slider(
+                                      key: const Key('player-volume-slider'),
+                                      value: _isMuted ? 0.0 : _volume,
+                                      min: 0,
+                                      max: 100,
+                                      onChanged: (value) {
+                                        _setVolume(value);
+                                        _scheduleOsdHide();
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                             if (!_isIptv)
                               OutlinedButton.icon(
                                 key: const Key('player-speed-button'),

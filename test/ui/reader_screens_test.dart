@@ -530,5 +530,51 @@ void main() {
         expect(find.text('Page 3/4'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'MediaReaderDetailScreen normalizes descending plugin chapters and labels ranges by actual chapter numbers',
+      (tester) async {
+        fakeRepo.onGetDetail = (_, _) async => MediaDetail(
+              id: 'reverse-comic',
+              title: 'Reverse Order Comic',
+              chapters: [
+                for (var i = 120; i >= 1; i--)
+                  Chapter(id: 'ch-$i', name: 'Chương $i'),
+              ],
+            );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              pluginRepositoryProvider.overrideWithValue(fakeRepo),
+            ],
+            child: const MaterialApp(
+              home: MediaReaderDetailScreen(
+                pluginId: 'comic-plugin',
+                itemId: 'reverse-comic',
+                mediaType: 'comic',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Asc mode puts Chương 1 first and labels ranges 1–50, 51–100, 101–120.
+        expect(find.text('Chương 1'), findsOneWidget);
+        expect(find.text('1\u201350'), findsOneWidget);
+        expect(find.text('51\u2013100'), findsOneWidget);
+        expect(find.text('101\u2013120'), findsOneWidget);
+
+        // Switching to Desc puts Chương 120 first and updates range labels.
+        await tester.tap(find.byKey(const Key('chapter-sort-toggle')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Chương 120'), findsOneWidget);
+        expect(find.text('120\u201371'), findsOneWidget);
+        expect(find.text('70\u201321'), findsOneWidget);
+        expect(find.text('20\u20131'), findsOneWidget);
+      },
+    );
   });
 }

@@ -139,6 +139,14 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
   void emitError(String message) {
     errorController.add(message);
   }
+
+  void emitPlaying(bool playing) {
+    playingController.add(playing);
+  }
+
+  void emitPosition(Duration position) {
+    positionController.add(position);
+  }
 }
 
 void main() {
@@ -459,6 +467,27 @@ void main() {
         fakePlatform.openedMedia.last.uri,
         'https://cdn.example.com/720p.m3u8',
       );
+
+      // Popup can be dismissed with the close button or Dismiss action.
+      fakePlatform.emitError('Transient seek error');
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Transient seek error'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('player-error-close-button')));
+      await tester.pump();
+      expect(find.textContaining('Transient seek error'), findsNothing);
+
+      // Error overlay also auto-clears when playback resumes.
+      fakePlatform.emitError('Temporary buffer hiccup');
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Temporary buffer hiccup'), findsOneWidget);
+
+      fakePlatform.emitPosition(const Duration(seconds: 5));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Temporary buffer hiccup'), findsNothing);
     },
   );
 
@@ -806,6 +835,34 @@ Second line
       expect(find.byKey(const Key('player-aspect-button')), findsNothing);
       expect(find.byKey(const Key('player-fullscreen-button')), findsNothing);
       expect(find.byKey(const Key('player-cc-button')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'OSD volume button toggles mute and inline slider updates player volume',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      await tester.pumpWidget(buildPlayer(fakePlatform));
+      await tester.pump();
+
+      final volumeBtn = find.byKey(const Key('player-volume-button'));
+      final volumeSlider = find.byKey(const Key('player-volume-slider'));
+      expect(volumeBtn, findsOneWidget);
+      expect(volumeSlider, findsOneWidget);
+
+      // Tapping the speaker icon mutes, and tapping again restores volume.
+      await tester.tap(volumeBtn);
+      await tester.pump();
+      expect(fakePlatform.volumes.last, 0.0);
+
+      await tester.tap(volumeBtn);
+      await tester.pump();
+      expect(fakePlatform.volumes.last, 100.0);
+
+      // Dragging the inline slider adjusts volume directly.
+      await tester.drag(volumeSlider, const Offset(-40, 0));
+      await tester.pump();
+      expect(fakePlatform.volumes.last, lessThan(100.0));
     },
   );
 }
