@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.12",
+    "latestVersion": "1.0.13",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Chọn lọc nguồn & config khi chia sẻ/nhập qua QR hoặc LAN, cùng giao diện chia sẻ toàn màn hình tối ưu cho điện thoại.",
+    "changelog": "Chuẩn hóa thứ tự & nhóm chương truyện, thêm nút tắt tiếng + thanh trượt âm lượng inline, giảm lỗi khi tua video và hỗ trợ tắt popup lỗi.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.12/claw-media-v1.0.12.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.12/claw-media-v1.0.12.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.13/claw-media-v1.0.13.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.13/claw-media-v1.0.13.apk"
     }
   }
 }
