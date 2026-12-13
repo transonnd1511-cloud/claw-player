@@ -52,6 +52,21 @@
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "referer": "https://misskon.com/"
       }
+    },
+    {
+      "id": "hentaiz",
+      "name": "HentaiZ",
+      "type": "movie",
+      "version": "1.0.0",
+      "isExtended": true,
+      "iconUrl": "https://hentaiz.bot/img/50/2025/02/04/f496f4e4372bbab329d760d60cb89be250ec9ef6fc5a8675db120855eac69633.png",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/hentaiz_plugin.js",
+      "config": {
+        "baseUrl": "https://hentaiz.bot",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+        "referer": "https://hentaiz.bot/"
+      }
     }
   ]
 }

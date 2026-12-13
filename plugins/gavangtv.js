@@ -1,7 +1,7 @@
 /**
  * GaVang TV Football Live Plugin for Claw Media
- * Site: https://gavangz.pro (fallback from gavangvip.biz)
- * Match list & metadata: HTML from https://gavangz.pro/ (or alpro API when accessible)
+ * Primary API: https://seo.alpro-api-service.com/v1/match-list & /v2/match-streams
+ * Fallback HTML: https://gavangz.pro
  */
 
 function getConfig() {
@@ -51,14 +51,77 @@ async function fetchJson(url) {
     Origin: baseUrl,
     Referer: `${baseUrl}/`,
   });
-  return JSON.parse(body);
+  return typeof body === 'string' ? JSON.parse(body) : body;
+}
+
+function isoDateOffset(daysOffset) {
+  const now = new Date(Date.now() + daysOffset * 86400 * 1000);
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatKickoff(unixSeconds) {
+  const ts = Number(unixSeconds);
+  if (!Number.isFinite(ts) || ts <= 0) return '';
+  const d = new Date(ts * 1000);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  return `${hh}:${mm} ${dd}/${mo}`;
+}
+
+function isLiveStatus(status, statusName) {
+  const s = Number(status);
+  if (s >= 2 && s <= 7) return true;
+  const name = String(statusName || '').toUpperCase();
+  return name === '1H' || name === '2H' || name === 'HT' || name === 'ET' || name === 'LIVE';
+}
+
+function mapApiMatchItem(detail) {
+  const home = detail.home_team || {};
+  const away = detail.away_team || {};
+  const comp = detail.competition || {};
+  const homeName = String(home.name || 'Home');
+  const awayName = String(away.name || 'Away');
+  const statusCode = detail.status_id != null ? detail.status_id : detail.status;
+  const live = isLiveStatus(statusCode, detail.status_name);
+  const finished = Boolean(detail.finished) || Number(statusCode) === 8;
+
+  const hScore = Array.isArray(detail.home_scores) ? detail.home_scores[0] : 0;
+  const aScore = Array.isArray(detail.away_scores) ? detail.away_scores[0] : 0;
+  const kickoff = formatKickoff(detail.match_time);
+  const scoreStr = (live || finished)
+    ? `${hScore ?? 0} - ${aScore ?? 0}`
+    : (kickoff || 'Sắp đá');
+
+  const compName = String(comp.name || 'Bóng đá');
+  const bucket = live ? 'live' : (finished ? 'finished' : 'upcoming');
+  const subtitleParts = [compName, scoreStr];
+  if (live && detail.status_name) subtitleParts.push(String(detail.status_name));
+
+  return {
+    id: String(detail.uuid || ''),
+    title: `${homeName} vs ${awayName}`,
+    posterUrl: home.logo || away.logo || null,
+    secondaryPosterUrl: away.logo || null,
+    subtitle: subtitleParts.filter(Boolean).join(' • '),
+    type: 'sports',
+    rating: null,
+    ratingSource: null,
+    badge: live ? 'LIVE' : (finished ? 'FT' : (kickoff.split(' ')[0] || 'LIVE')),
+    _bucket: bucket,
+    _matchTime: Number(detail.match_time) || 0,
+    _compName: compName,
+  };
 }
 
 function parseMatchesFromHtml(html, baseUrl) {
   const results = [];
   const seen = Object.create(null);
 
-  // Split by match card anchor links pointing to /truc-tiep/<slug>/
   const anchorRe = /<a[^>]+href=["'](https?:\/\/[^"']+\/truc-tiep\/[^"']+|\/truc-tiep\/[^"']+)["'][^>]*>/gi;
   const positions = [];
   let am;
@@ -129,21 +192,54 @@ function parseMatchesFromHtml(html, baseUrl) {
       id: slug,
       title: `${homeName} vs ${awayName}`,
       posterUrl: homeLogo || awayLogo,
+      secondaryPosterUrl: awayLogo,
       subtitle: subtitleParts.filter(Boolean).join(' • '),
       type: 'sports',
       rating: null,
       ratingSource: null,
       badge: isLive ? 'LIVE' : (isFinished ? 'FT' : (timeSpans[0] || 'LIVE')),
       _bucket: bucket,
-      _homeLogo: homeLogo,
-      _awayLogo: awayLogo,
+      _matchTime: 0,
+      _compName: compName,
     });
   }
 
   return results;
 }
 
+async function loadMatchesFromApi() {
+  const { apiBase } = getConfig();
+  const today = isoDateOffset(0);
+  const data = await fetchJson(`${apiBase}/v1/match-list?sport_id=1&date=${encodeURIComponent(today)}`);
+  const rawList = Array.isArray(data) ? data : (Array.isArray(data && data.data) ? data.data : []);
+  const mapped = [];
+  const seen = Object.create(null);
+  for (const item of rawList) {
+    if (!item || !item.uuid || seen[item.uuid]) continue;
+    seen[item.uuid] = true;
+    mapped.push(mapApiMatchItem(item));
+  }
+  // Sort: live first, then upcoming (earliest kickoff first), then finished.
+  const bucketRank = { live: 0, upcoming: 1, finished: 2 };
+  mapped.sort((a, b) => {
+    const ra = bucketRank[a._bucket] ?? 3;
+    const rb = bucketRank[b._bucket] ?? 3;
+    if (ra !== rb) return ra - rb;
+    return (a._matchTime || 0) - (b._matchTime || 0);
+  });
+  return mapped;
+}
+
 async function loadMatches() {
+  try {
+    const apiMatches = await loadMatchesFromApi();
+    if (apiMatches.length > 0) {
+      return apiMatches;
+    }
+  } catch (err) {
+    Claw.log('warn', `GaVangTV API failed, falling back to HTML: ${err && err.message ? err.message : err}`);
+  }
+
   const { baseUrl } = getConfig();
   const html = await fetchText(`${baseUrl}/`, {
     Accept: 'text/html,application/xhtml+xml,*/*',
@@ -157,6 +253,7 @@ function stripInternal(item) {
     id: item.id,
     title: item.title,
     posterUrl: item.posterUrl,
+    secondaryPosterUrl: item.secondaryPosterUrl || null,
     subtitle: item.subtitle,
     type: item.type,
     rating: item.rating,
@@ -230,7 +327,7 @@ async function getHome(page = 1, categoryId = null) {
   const slice = filtered.slice(start, start + pageSize).map(stripInternal);
   return {
     items: slice,
-    hasNextPage: start + pageSize < filtered.length,
+    hasNext: start + pageSize < filtered.length,
   };
 }
 
@@ -239,7 +336,7 @@ async function search(query, page = 1) {
   const pageSize = 30;
   const q = String(query || '').trim().toLowerCase();
   if (!q) {
-    return { items: [], hasNextPage: false };
+    return { items: [], hasNext: false };
   }
   const matches = await loadMatches();
   const hits = matches.filter(
@@ -250,8 +347,22 @@ async function search(query, page = 1) {
   const start = (pageNum - 1) * pageSize;
   return {
     items: hits.slice(start, start + pageSize).map(stripInternal),
-    hasNextPage: start + pageSize < hits.length,
+    hasNext: start + pageSize < hits.length,
   };
+}
+
+function buildStreamEpisodes(uuid, sources) {
+  const episodes = [];
+  for (let i = 0; i < sources.length; i++) {
+    const s = sources[i];
+    if (!s || (!s.streamId && !s.hls)) continue;
+    const key = s.streamId ? String(s.streamId) : `idx-${i}`;
+    episodes.push({
+      id: `${uuid}::${key}`,
+      name: s.name ? `BLV ${s.name}` : `Link ${i + 1}`,
+    });
+  }
+  return episodes;
 }
 
 async function getDetail(id) {
@@ -261,21 +372,47 @@ async function getDetail(id) {
     throw new Error('Match id is required');
   }
 
-  const matchUrl = rawId.startsWith('http') ? rawId : `${baseUrl}/${rawId}/`;
-  const html = await fetchText(matchUrl, {
-    Accept: 'text/html,application/xhtml+xml,*/*',
-    Referer: `${baseUrl}/`,
-  });
+  const isHtmlSlug = rawId.startsWith('http') || rawId.includes('/');
+  let uuid = isHtmlSlug ? '' : rawId;
+  let title = rawId;
+  let posterUrl = null;
+  let description = rawId;
+  let tags = ['Football', 'Live'];
+  let matchUrl = isHtmlSlug
+    ? (rawId.startsWith('http') ? rawId : `${baseUrl}/${rawId}/`)
+    : `${baseUrl}/truc-tiep/${rawId}/`;
 
-  const titleM = html.match(/<title>([^<]+)<\/title>/i);
-  const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-  const title = cleanText(h1M ? h1M[1] : (titleM ? titleM[1].split('|')[0] : rawId));
+  if (!isHtmlSlug) {
+    try {
+      const matches = await loadMatchesFromApi();
+      const found = matches.find((m) => m.id === rawId);
+      if (found) {
+        title = found.title;
+        posterUrl = found.posterUrl;
+        description = found.subtitle || found.title;
+        if (found._compName) {
+          tags = [found._compName, 'Football', 'Live'];
+        }
+      }
+    } catch (_) {
+      // Continue to stream lookup even if match-list metadata fails.
+    }
+  } else {
+    const html = await fetchText(matchUrl, {
+      Accept: 'text/html,application/xhtml+xml,*/*',
+      Referer: `${baseUrl}/`,
+    });
+    const titleM = html.match(/<title>([^<]+)<\/title>/i);
+    const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+    title = cleanText(h1M ? h1M[1] : (titleM ? titleM[1].split('|')[0] : rawId));
+    description = title;
 
-  const uuidM = html.match(/"match"\s*:\s*"([^"]+)"/) || html.match(/data-match-uuid=["']([^"']+)["']/i);
-  const uuid = uuidM ? uuidM[1] : '';
+    const uuidM = html.match(/"match"\s*:\s*"([^"]+)"/) || html.match(/data-match-uuid=["']([^"']+)["']/i);
+    uuid = uuidM ? uuidM[1] : '';
 
-  const logoM = html.match(/https:\/\/static\.sportsfeed\.pro\/football\/team\/[a-f0-9]+\.png/i);
-  const posterUrl = logoM ? logoM[0] : null;
+    const logoM = html.match(/https:\/\/static\.sportsfeed\.pro\/football\/team\/[a-f0-9]+\.png/i);
+    posterUrl = logoM ? logoM[0] : null;
+  }
 
   const episodes = [];
   if (uuid) {
@@ -283,17 +420,10 @@ async function getDetail(id) {
       const streamsRes = await fetchJson(
         `${apiBase}/v2/match-streams?match=${encodeURIComponent(uuid)}&sport=football&b=${encodeURIComponent(brandParam)}`
       );
-      const sources = Array.isArray(streamsRes && streamsRes.sources)
-        ? streamsRes.sources.filter((s) => s && s.streamId)
-        : [];
-      for (const s of sources) {
-        episodes.push({
-          id: `${uuid}::${s.streamId}`,
-          name: `BLV ${s.name || 'Live'}`,
-        });
-      }
+      const sources = Array.isArray(streamsRes && streamsRes.sources) ? streamsRes.sources : [];
+      episodes.push(...buildStreamEpisodes(uuid, sources));
     } catch (_) {
-      // API blocked by Cloudflare; fall back to WebView embed below.
+      // Fallback to WebView embed if stream API fails.
     }
   }
 
@@ -301,26 +431,28 @@ async function getDetail(id) {
   if (episodes.length > 0) {
     servers.push({ name: 'Trực tiếp HLS', episodes });
   }
-  servers.push({
-    name: 'Trực tiếp (WebView)',
-    episodes: [
-      { id: `embed::${matchUrl}`, name: 'Xem trực tiếp' },
-    ],
-  });
+  if (isHtmlSlug || episodes.length === 0) {
+    servers.push({
+      name: 'Trực tiếp (WebView)',
+      episodes: [
+        { id: `embed::${matchUrl}`, name: 'Xem trực tiếp' },
+      ],
+    });
+  }
 
   return {
     id: rawId,
     title,
     posterUrl,
-    description: title,
-    tags: ['Football', 'Live'],
+    description,
+    tags,
     servers,
     chapters: [],
   };
 }
 
 async function getStream(episodeId) {
-  const { apiBase, playbackBase, playerReferer, playerOrigin, userAgent, brandParam } =
+  const { apiBase, playbackBase, playerReferer, playerOrigin, userAgent, brandParam, baseUrl } =
     getConfig();
   const raw = String(episodeId || '').trim();
   if (raw.startsWith('embed::')) {
@@ -333,7 +465,7 @@ async function getStream(episodeId) {
           type: 'embed',
           headers: {
             'User-Agent': userAgent,
-            Referer: `${getConfig().baseUrl}/`,
+            Referer: `${baseUrl}/`,
           },
         },
       ],
@@ -342,27 +474,35 @@ async function getStream(episodeId) {
 
   const parts = raw.split('::');
   const uuid = parts[0];
-  const preferredStreamId = parts[1] || '';
+  const preferredKey = parts[1] || '';
 
   const streamsRes = await fetchJson(
     `${apiBase}/v2/match-streams?match=${encodeURIComponent(uuid)}&sport=football&b=${encodeURIComponent(brandParam)}`
   );
-  const sources = Array.isArray(streamsRes && streamsRes.sources)
-    ? streamsRes.sources.filter((s) => s && s.streamId)
-    : [];
+  const rawSources = Array.isArray(streamsRes && streamsRes.sources) ? streamsRes.sources : [];
+  const validSources = [];
+  for (let i = 0; i < rawSources.length; i++) {
+    const s = rawSources[i];
+    if (!s || (!s.streamId && !s.hls)) continue;
+    validSources.push({
+      key: s.streamId ? String(s.streamId) : `idx-${i}`,
+      name: s.name || `Link ${i + 1}`,
+      url: s.hls ? String(s.hls) : `${playbackBase}/live/${s.streamId}.m3u8`,
+    });
+  }
 
-  if (sources.length === 0) {
+  if (validSources.length === 0) {
     throw new Error(`No live streams available for match ${uuid}`);
   }
 
   const ordered = [
-    ...sources.filter((s) => s.streamId === preferredStreamId),
-    ...sources.filter((s) => s.streamId !== preferredStreamId),
+    ...validSources.filter((s) => s.key === preferredKey),
+    ...validSources.filter((s) => s.key !== preferredKey),
   ];
 
   const streams = ordered.map((s) => ({
-    url: `${playbackBase}/live/${s.streamId}.m3u8`,
-    quality: `BLV ${s.name || 'Live'}`,
+    url: s.url,
+    quality: `BLV ${s.name}`,
     type: 'hls',
     headers: {
       'User-Agent': userAgent,
