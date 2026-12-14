@@ -546,11 +546,16 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                24 + MediaQuery.paddingOf(context).bottom,
+              ),
               sliver: SliverGrid(
                 gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: mode == DeviceLayoutMode.tv ? 132 : 108,
-                  childAspectRatio: 2.55,
+                  maxCrossAxisExtent: mode == DeviceLayoutMode.tv ? 148 : 164,
+                  mainAxisExtent: 46,
                   crossAxisSpacing: 8,
                   mainAxisSpacing: 8,
                 ),
@@ -577,8 +582,8 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
+                          horizontal: 10,
+                          vertical: 6,
                         ),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -596,14 +601,14 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                                 isLastWatched
                                     ? Icons.play_circle_filled
                                     : Icons.play_arrow_rounded,
-                                size: 18,
+                                size: 16,
                                 color: isLastWatched
                                     ? Theme.of(context)
                                         .colorScheme
                                         .onPrimaryContainer
                                     : Theme.of(context).colorScheme.primary,
                               ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: 4),
                             Expanded(
                               child: Text(
                                 episode.name,

@@ -40,6 +40,7 @@ Future<int?> showPlayerEpisodesSheet(
   return showModalBottomSheet<int>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     builder: (sheetContext) {
       return _PlayerEpisodesSheet(
         episodes: episodes,
@@ -96,9 +97,13 @@ class _PlayerEpisodesSheetState extends State<_PlayerEpisodesSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final mediaQuery = MediaQuery.of(context);
+    final availableHeight = mediaQuery.size.height -
+        mediaQuery.viewInsets.bottom -
+        mediaQuery.padding.vertical;
     final maxHeight = widget.isDialog
         ? double.infinity
-        : MediaQuery.sizeOf(context).height * 0.65;
+        : (availableHeight * 0.78).clamp(160.0, mediaQuery.size.height * 0.78);
     final colorScheme = Theme.of(context).colorScheme;
     final query = _searchController.text.trim().toLowerCase();
     final filteredIndices = query.isEmpty
@@ -110,11 +115,13 @@ class _PlayerEpisodesSheetState extends State<_PlayerEpisodesSheet> {
                 i,
           ];
 
-    return SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxHeight),
-        child: Column(
+    return Padding(
+      padding: EdgeInsets.only(bottom: mediaQuery.viewInsets.bottom),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
@@ -254,6 +261,7 @@ class _PlayerEpisodesSheetState extends State<_PlayerEpisodesSheet> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
