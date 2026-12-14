@@ -43,3 +43,19 @@ When bumping versions or building release artifacts, **always** follow these rul
 
 - **Source repositories**: `source_repo*.json` manifests require `schemaVersion: 1` (`lib/core/repo_manager/source_repo_model.dart`, `devtools/schemas/source_repo.schema.json`).
 - **Branches / Worktrees**: App code lives on `feat/claw-media-v1`; hosted plugin sources live on the `sources` branch (`claw-player-sources` worktree).
+
+## Android Build & Signing Parameters
+
+- **Application ID / Namespace**: `com.clawmedia.claw_media` (`android/app/build.gradle.kts`)
+- **Toolchain & SDK**:
+  - Flutter `3.50.1` (stable) / Dart `3.14.0`
+  - `compileSdk`, `minSdk`, `targetSdk`, `ndkVersion`: `flutter.*` defaults
+  - Java / Kotlin JVM target: `JavaVersion.VERSION_17` / `JvmTarget.JVM_17`
+- **Release ABI Filters**: `arm64-v8a`, `armeabi-v7a` (`x86_64` excluded)
+- **Build Command**: `flutter build apk --release`
+- **Signing Keystore (CRITICAL)**:
+  - `android/app/build.gradle.kts` currently signs `release` with `signingConfigs.getByName("debug")` (`~/.android/debug.keystore`, alias `androiddebugkey`).
+  - Published APKs (through `v1.0.12`) are signed with the canonical build machine's debug keystore:
+    - **SHA-1**: `7D:44:94:27:10:39:31:A0:39:CA:A3:7A:84:36:20:30:CE:1C:2A:C4`
+    - **SHA-256**: `F4:B2:3D:06:EA:F2:B5:41:63:F8:CA:F3:A0:30:78:9A:96:21:23:07:65:B6:2D:6B:8B:80:79:2D:4F:5D:E5:8F`
+  - **Rule for AI Agents**: Every machine generates a different `~/.android/debug.keystore`. **Never** build and publish a GitHub Release APK from a different machine without verifying the signing fingerprint matches the SHA-1/SHA-256 above — otherwise in-app updates will fail with a signature mismatch (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`).
