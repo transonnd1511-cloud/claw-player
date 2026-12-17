@@ -576,5 +576,63 @@ void main() {
         expect(find.text('20\u20131'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'MediaReaderDetailScreen shows primary Đọc tiếp button and tappable Last chip from history',
+      (tester) async {
+        await db.upsertHistory(
+          pluginId: 'comic-plugin',
+          itemId: 'resume-comic',
+          type: 'comic',
+          title: 'Resume Comic',
+          lastEpisodeOrChapterId: 'c2',
+          lastEpisodeOrChapterName: 'Chapter 2',
+          positionSeconds: 1,
+        );
+
+        fakeRepo.onGetDetail = (_, _) async => const MediaDetail(
+              id: 'resume-comic',
+              title: 'Resume Comic',
+              chapters: [
+                Chapter(id: 'c1', name: 'Chapter 1'),
+                Chapter(id: 'c2', name: 'Chapter 2'),
+              ],
+            );
+        String? openedChapterId;
+        fakeRepo.onGetChapter = (_, chapterId) async {
+          openedChapterId = chapterId;
+          return const ChapterContent(
+            type: 'comic',
+            images: [ComicImage(url: 'https://img/1.jpg')],
+          );
+        };
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              pluginRepositoryProvider.overrideWithValue(fakeRepo),
+            ],
+            child: const MaterialApp(
+              home: MediaReaderDetailScreen(
+                pluginId: 'comic-plugin',
+                itemId: 'resume-comic',
+                mediaType: 'comic',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('reader-primary-button')), findsOneWidget);
+        expect(find.text('Đọc tiếp • Chapter 2'), findsOneWidget);
+        expect(find.byKey(const Key('reader-resume-chip')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('reader-primary-button')));
+        await tester.pumpAndSettle();
+
+        expect(openedChapterId, 'c2');
+      },
+    );
   });
 }

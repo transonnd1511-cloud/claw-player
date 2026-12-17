@@ -430,6 +430,40 @@ class _MediaReaderDetailScreenState
             for (var i = rangeStart; i < rangeEnd; i++) i,
           ];
 
+    VoidCallback? onReadPrimary;
+    VoidCallback? onResumeHistory;
+    String primaryReadLabel = 'Đọc ngay';
+    if (canonicalChapters.isNotEmpty) {
+      var targetIndex = 0;
+      var matchedHistory = false;
+      final lastId = _historyEntry?.lastEpisodeOrChapterId;
+      final lastName = _historyEntry?.lastEpisodeOrChapterName?.trim().toLowerCase();
+      var found = -1;
+      if (lastId != null) {
+        found = canonicalChapters.indexWhere((c) => c.id == lastId);
+      }
+      if (found < 0 && lastName != null && lastName.isNotEmpty) {
+        found = canonicalChapters.indexWhere(
+          (c) => c.name.trim().toLowerCase() == lastName,
+        );
+      }
+      if (found >= 0) {
+        targetIndex = found;
+        matchedHistory = true;
+        primaryReadLabel = 'Đọc tiếp • ${canonicalChapters[found].name}';
+      }
+      onReadPrimary = _resolvingChapterId != null
+          ? null
+          : () => _openChapter(
+                canonicalChapters[targetIndex],
+                targetIndex,
+                canonicalChapters,
+              );
+      if (matchedHistory) {
+        onResumeHistory = onReadPrimary;
+      }
+    }
+
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
@@ -443,6 +477,9 @@ class _MediaReaderDetailScreenState
               isTogglingFavorite: _isTogglingFavorite,
               onToggleFavorite: _toggleFavorite,
               historyEntry: _historyEntry,
+              onReadPrimary: onReadPrimary,
+              primaryReadLabel: primaryReadLabel,
+              onResumeHistory: onResumeHistory,
             ),
           ),
         ),
@@ -647,6 +684,9 @@ class _ReaderHeaderSection extends StatelessWidget {
     required this.isTogglingFavorite,
     required this.onToggleFavorite,
     this.historyEntry,
+    this.onReadPrimary,
+    this.primaryReadLabel = 'Đọc ngay',
+    this.onResumeHistory,
   });
 
   final MediaDetail detail;
@@ -656,6 +696,9 @@ class _ReaderHeaderSection extends StatelessWidget {
   final bool isTogglingFavorite;
   final VoidCallback onToggleFavorite;
   final HistoryEntry? historyEntry;
+  final VoidCallback? onReadPrimary;
+  final String primaryReadLabel;
+  final VoidCallback? onResumeHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -702,6 +745,17 @@ class _ReaderHeaderSection extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            if (onReadPrimary != null)
+              FilledButton.icon(
+                key: const Key('reader-primary-button'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFF8FAFC),
+                  foregroundColor: const Color(0xFF0B0F17),
+                ),
+                onPressed: onReadPrimary,
+                icon: const Icon(Icons.menu_book_rounded),
+                label: Text(primaryReadLabel),
+              ),
             IconButton.filledTonal(
               key: const Key('reader-favorite-button'),
               tooltip: isFavorite ? 'Favorited' : 'Favorite',
@@ -713,10 +767,17 @@ class _ReaderHeaderSection extends StatelessWidget {
             ),
             if (historyEntry?.lastEpisodeOrChapterName != null &&
                 historyEntry!.lastEpisodeOrChapterName!.trim().isNotEmpty)
-              Chip(
-                avatar: const Icon(Icons.history, size: 16),
-                label: Text('Last: ${historyEntry!.lastEpisodeOrChapterName!}'),
-              ),
+              onResumeHistory != null
+                  ? ActionChip(
+                      key: const Key('reader-resume-chip'),
+                      avatar: const Icon(Icons.history, size: 16),
+                      label: Text('Last: ${historyEntry!.lastEpisodeOrChapterName!}'),
+                      onPressed: onResumeHistory,
+                    )
+                  : Chip(
+                      avatar: const Icon(Icons.history, size: 16),
+                      label: Text('Last: ${historyEntry!.lastEpisodeOrChapterName!}'),
+                    ),
           ],
         ),
         if (detail.tags.isNotEmpty) ...[

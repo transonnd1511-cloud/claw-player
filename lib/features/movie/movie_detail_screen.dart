@@ -346,20 +346,61 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
           ];
 
     VoidCallback? onPlayPrimary;
+    VoidCallback? onResumeHistory;
     String primaryPlayLabel = 'Phát ngay';
-    if (episodes.isNotEmpty) {
+    if (servers.isNotEmpty) {
+      var targetServerIndex = activeServerIndex;
       var targetIndex = 0;
+      var matchedHistory = false;
       final lastId = _historyEntry?.lastEpisodeOrChapterId;
-      if (lastId != null) {
-        final found = episodes.indexWhere((e) => e.id == lastId);
-        if (found >= 0) {
-          targetIndex = found;
-          primaryPlayLabel = 'Tiếp tục • ${episodes[found].name}';
+      final lastName =
+          _historyEntry?.lastEpisodeOrChapterName?.trim().toLowerCase();
+
+      int findIn(List<Episode> list) {
+        if (lastId != null) {
+          final byId = list.indexWhere((e) => e.id == lastId);
+          if (byId >= 0) return byId;
+        }
+        if (lastName != null && lastName.isNotEmpty) {
+          final byName = list.indexWhere(
+            (e) => e.name.trim().toLowerCase() == lastName,
+          );
+          if (byName >= 0) return byName;
+        }
+        return -1;
+      }
+
+      var found = findIn(episodes);
+      if (found < 0 && (lastId != null || (lastName != null && lastName.isNotEmpty))) {
+        for (var s = 0; s < servers.length; s++) {
+          if (s == activeServerIndex) continue;
+          final idx = findIn(servers[s].episodes);
+          if (idx >= 0) {
+            targetServerIndex = s;
+            found = idx;
+            break;
+          }
         }
       }
-      onPlayPrimary = _resolvingEpisodeId != null
-          ? null
-          : () => _playEpisode(episodes[targetIndex], targetIndex, episodes);
+
+      final targetEpisodes = servers[targetServerIndex].episodes;
+      if (found >= 0 && found < targetEpisodes.length) {
+        targetIndex = found;
+        matchedHistory = true;
+        primaryPlayLabel = 'Tiếp tục • ${targetEpisodes[found].name}';
+      }
+      if (targetEpisodes.isNotEmpty) {
+        onPlayPrimary = _resolvingEpisodeId != null
+            ? null
+            : () => _playEpisode(
+                  targetEpisodes[targetIndex],
+                  targetIndex,
+                  targetEpisodes,
+                );
+        if (matchedHistory) {
+          onResumeHistory = onPlayPrimary;
+        }
+      }
     }
 
     final horizontalPadding = DeviceLayout.horizontalPadding(context);
@@ -431,6 +472,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                   historyEntry: _historyEntry,
                   onPlayPrimary: onPlayPrimary,
                   primaryPlayLabel: primaryPlayLabel,
+                  onResumeHistory: onResumeHistory,
                 ),
               ),
             ],
@@ -658,6 +700,7 @@ class _MovieHeaderSection extends StatelessWidget {
     this.historyEntry,
     this.onPlayPrimary,
     this.primaryPlayLabel = 'Phát ngay',
+    this.onResumeHistory,
   });
 
   final MediaDetail detail;
@@ -669,6 +712,7 @@ class _MovieHeaderSection extends StatelessWidget {
   final HistoryEntry? historyEntry;
   final VoidCallback? onPlayPrimary;
   final String primaryPlayLabel;
+  final VoidCallback? onResumeHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -746,10 +790,17 @@ class _MovieHeaderSection extends StatelessWidget {
               ),
             if (historyEntry?.lastEpisodeOrChapterName != null &&
                 historyEntry!.lastEpisodeOrChapterName!.trim().isNotEmpty)
-              Chip(
-                avatar: const Icon(Icons.history, size: 16),
-                label: Text('Last: ${historyEntry!.lastEpisodeOrChapterName!}'),
-              ),
+              onResumeHistory != null
+                  ? ActionChip(
+                      key: const Key('movie-resume-chip'),
+                      avatar: const Icon(Icons.history, size: 16),
+                      label: Text('Last: ${historyEntry!.lastEpisodeOrChapterName!}'),
+                      onPressed: onResumeHistory,
+                    )
+                  : Chip(
+                      avatar: const Icon(Icons.history, size: 16),
+                      label: Text('Last: ${historyEntry!.lastEpisodeOrChapterName!}'),
+                    ),
           ],
         ),
         if (detail.tags.isNotEmpty) ...[

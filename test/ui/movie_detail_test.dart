@@ -732,5 +732,70 @@ void main() {
         expect(find.text('Tập 75'), findsNothing);
       },
     );
+
+    testWidgets(
+      'MovieDetailScreen resumes across servers and makes Last chip tappable',
+      (tester) async {
+        await db.upsertHistory(
+          pluginId: 'movie-plugin',
+          itemId: 'multi-server-movie',
+          type: 'movie',
+          title: 'Multi Server Movie',
+          lastEpisodeOrChapterId: 'srv2-ep2',
+          lastEpisodeOrChapterName: 'Tập 2',
+          positionSeconds: 45,
+        );
+
+        fakeRepo.onGetDetail = (_, _) async => const MediaDetail(
+              id: 'multi-server-movie',
+              title: 'Multi Server Movie',
+              servers: [
+                EpisodeServer(
+                  name: 'Server 1',
+                  episodes: [
+                    Episode(id: 'srv1-ep1', name: 'Tập 1'),
+                  ],
+                ),
+                EpisodeServer(
+                  name: 'Server 2',
+                  episodes: [
+                    Episode(id: 'srv2-ep2', name: 'Tập 2'),
+                  ],
+                ),
+              ],
+            );
+        String? requestedEpisodeId;
+        fakeRepo.onGetStream = (_, episodeId) async {
+          requestedEpisodeId = episodeId;
+          return const StreamResult(
+            streams: [StreamSource(url: 'https://example.com/v.m3u8')],
+          );
+        };
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              pluginRepositoryProvider.overrideWithValue(fakeRepo),
+            ],
+            child: const MaterialApp(
+              home: MovieDetailScreen(
+                pluginId: 'movie-plugin',
+                itemId: 'multi-server-movie',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Tiếp tục • Tập 2'), findsOneWidget);
+        expect(find.byKey(const Key('movie-resume-chip')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('movie-resume-chip')));
+        await tester.pump();
+
+        expect(requestedEpisodeId, 'srv2-ep2');
+      },
+    );
   });
 }
