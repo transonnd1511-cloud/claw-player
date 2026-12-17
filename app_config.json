@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.13",
+    "latestVersion": "1.0.14",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Chuẩn hóa thứ tự & nhóm chương truyện, thêm nút tắt tiếng + thanh trượt âm lượng inline, giảm lỗi khi tua video và hỗ trợ tắt popup lỗi.",
+    "changelog": "Sửa hiển thị nút chọn tập trên mobile, thêm nút Đọc tiếp / Tiếp tục trên màn hình chi tiết truyện & phim, tự động dọn APK dư quá 24h và thêm nút dọn APK thủ công trong Cài đặt.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.13/claw-media-v1.0.13.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.13/claw-media-v1.0.13.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.14/claw-media-v1.0.14.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.14/claw-media-v1.0.14.apk"
     }
   }
 }
