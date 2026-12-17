@@ -403,5 +403,51 @@ void main() {
       expect(await newerApk.exists(), isTrue);
       expect(await unrelatedFile.exists(), isTrue);
     });
+
+    test('cleanupCachedApks removes stale uninstalled APKs past maxAge and deleteAll clears everything', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final tempDir = await Directory.systemTemp.createTemp('claw_stale_apk_test_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final now = DateTime(2026, 12, 17, 16, 0);
+      final staleNewerApk = File('${tempDir.path}/claw-media-v1.0.9.apk')
+        ..writeAsStringSync('stale-bytes');
+      await staleNewerApk.setLastModified(now.subtract(const Duration(hours: 25)));
+
+      final freshNewerApk = File('${tempDir.path}/claw-media-v1.0.10.apk')
+        ..writeAsStringSync('fresh-bytes');
+      await freshNewerApk.setLastModified(now.subtract(const Duration(hours: 2)));
+
+      final updater = AppUpdater(
+        Dio(),
+        tempDirectoryProvider: () async => tempDir,
+      );
+
+      final summaryBefore = await updater.getCachedApkSummary();
+      expect(summaryBefore.fileCount, 2);
+      expect(summaryBefore.totalBytes, 'stale-bytes'.length + 'fresh-bytes'.length);
+
+      final deletedStale = await updater.cleanupCachedApks(
+        currentVersion: '1.0.8',
+        maxAge: const Duration(hours: 24),
+        now: now,
+      );
+      expect(deletedStale, 1);
+      expect(await staleNewerApk.exists(), isFalse);
+      expect(await freshNewerApk.exists(), isTrue);
+
+      final deletedAll = await updater.cleanupCachedApks(deleteAll: true);
+      expect(deletedAll, 1);
+      expect(await freshNewerApk.exists(), isFalse);
+
+      final summaryAfter = await updater.getCachedApkSummary();
+      expect(summaryAfter.isEmpty, isTrue);
+    });
   });
 }

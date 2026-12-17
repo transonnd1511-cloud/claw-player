@@ -13,6 +13,19 @@ enum AppUpdateInstallStatus {
   unsupportedPlatform,
 }
 
+/// Summary of cached installer APK files currently stored in temp storage.
+class CachedApkSummary {
+  const CachedApkSummary({
+    required this.fileCount,
+    required this.totalBytes,
+  });
+
+  final int fileCount;
+  final int totalBytes;
+
+  bool get isEmpty => fileCount == 0;
+}
+
 /// Downloads an APK release asset and triggers the Android package installer.
 class AppUpdater {
   AppUpdater(
@@ -25,6 +38,10 @@ class AppUpdater {
     'com.clawmedia.claw_media/app_updater',
   );
 
+  /// Uninstalled APKs older than this duration are automatically removed on
+  /// startup so cancelled updates do not leave large installers behind.
+  static const Duration defaultStaleApkAge = Duration(hours: 24);
+
   final Dio _dio;
   final Future<Directory> Function() _tempDirectoryProvider;
 
@@ -32,23 +49,61 @@ class AppUpdater {
     r'^claw-media-v([0-9A-Za-z._-]+)\.apk(\.part)?$',
   );
 
-  /// Deletes stale cached installer APKs and partial downloads from the temp
-  /// directory. When [keepVersion] is provided, any APK other than that exact
-  /// version is removed. When [currentVersion] is provided, any APK whose
-  /// version is less than or equal to [currentVersion] is removed.
-  Future<void> cleanupCachedApks({
-    String? keepVersion,
-    String? currentVersion,
-  }) async {
+  /// Returns the count and total size of cached `claw-media-v*.apk(.part)`
+  /// files currently present in the temporary directory.
+  Future<CachedApkSummary> getCachedApkSummary() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return;
+      return const CachedApkSummary(fileCount: 0, totalBytes: 0);
     }
     try {
       final tempDir = await _tempDirectoryProvider();
-      if (!await tempDir.exists()) return;
+      if (!await tempDir.exists()) {
+        return const CachedApkSummary(fileCount: 0, totalBytes: 0);
+      }
+      var count = 0;
+      var bytes = 0;
+      await for (final entity in tempDir.list()) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        if (_apkFilePattern.firstMatch(name) == null) continue;
+        count++;
+        bytes += await entity.length();
+      }
+      return CachedApkSummary(fileCount: count, totalBytes: bytes);
+    } catch (_) {
+      return const CachedApkSummary(fileCount: 0, totalBytes: 0);
+    }
+  }
+
+  /// Deletes stale cached installer APKs and partial downloads from the temp
+  /// directory and returns the number of deleted files.
+  ///
+  /// - When [deleteAll] is `true`, all matching APK and `.part` files are
+  ///   removed regardless of version or age.
+  /// - When [keepVersion] is provided, any APK other than that exact version is
+  ///   removed.
+  /// - When [currentVersion] is provided, any APK whose version is less than or
+  ///   equal to [currentVersion] is removed.
+  /// - When [maxAge] is provided, any APK last modified longer than [maxAge]
+  ///   ago (relative to [now]) is removed even if its version is newer.
+  Future<int> cleanupCachedApks({
+    String? keepVersion,
+    String? currentVersion,
+    Duration? maxAge,
+    bool deleteAll = false,
+    DateTime? now,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return 0;
+    }
+    var deletedCount = 0;
+    try {
+      final tempDir = await _tempDirectoryProvider();
+      if (!await tempDir.exists()) return 0;
       final normalizedKeep =
           keepVersion?.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
       final checker = AppConfigService(_dio, configUrl: '');
+      final referenceNow = now ?? DateTime.now();
 
       await for (final entity in tempDir.list()) {
         if (entity is! File) continue;
@@ -58,22 +113,34 @@ class AppUpdater {
 
         final fileVersion = match.group(1)!;
         final isPart = match.group(2) != null;
-        if (isPart) {
+        if (deleteAll || isPart) {
           await entity.delete();
+          deletedCount++;
           continue;
         }
         if (normalizedKeep != null && fileVersion != normalizedKeep) {
           await entity.delete();
+          deletedCount++;
           continue;
         }
         if (currentVersion != null &&
             !checker.isNewerVersion(fileVersion, currentVersion)) {
           await entity.delete();
+          deletedCount++;
+          continue;
+        }
+        if (maxAge != null) {
+          final modified = await entity.lastModified();
+          if (referenceNow.difference(modified) > maxAge) {
+            await entity.delete();
+            deletedCount++;
+          }
         }
       }
     } catch (_) {
       // Best-effort cache cleanup; never block startup or update flow.
     }
+    return deletedCount;
   }
 
   Future<AppUpdateInstallStatus> downloadAndInstall(

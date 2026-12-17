@@ -1,18 +1,84 @@
 import 'package:claw_media/app/providers.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:claw_media/core/app_config/app_updater.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Application settings screen for extended source visibility and debug tools.
-class SettingsScreen extends ConsumerWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  CachedApkSummary? _apkSummary;
+  bool _isCleaningApks = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshApkSummary();
+  }
+
+  Future<void> _refreshApkSummary() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    final summary = await ref.read(appUpdaterProvider).getCachedApkSummary();
+    if (!mounted) return;
+    setState(() => _apkSummary = summary);
+  }
+
+  Future<void> _cleanupCachedApks() async {
+    if (_isCleaningApks) return;
+    setState(() => _isCleaningApks = true);
+    try {
+      final deleted = await ref
+          .read(appUpdaterProvider)
+          .cleanupCachedApks(deleteAll: true);
+      await _refreshApkSummary();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            deleted > 0
+                ? 'Đã dọn dẹp $deleted file cài đặt APK dư thừa.'
+                : 'Không có file APK dư thừa nào cần dọn dẹp.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isCleaningApks = false);
+      }
+    }
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    if (bytes >= 1024) {
+      return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    }
+    return '$bytes B';
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final showExtended = ref.watch(showExtendedSourcesProvider);
     final debugMode = ref.watch(debugModeProvider);
     final controlsAlignment = ref.watch(playerControlsAlignmentProvider);
     final appVersion =
         ref.watch(appVersionProvider).valueOrNull ?? fallbackAppVersion;
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final apkSummary = _apkSummary;
+    final apkSubtitle = apkSummary == null
+        ? 'Xóa các file APK cập nhật đã tải nhưng chưa cài đặt.'
+        : apkSummary.isEmpty
+            ? 'Không có file APK dư thừa trong bộ nhớ tạm.'
+            : 'Đang lưu ${apkSummary.fileCount} file (${_formatBytes(apkSummary.totalBytes)}) trong bộ nhớ tạm.';
 
     return Scaffold(
       appBar: AppBar(title: const Text('Cài đặt')),
@@ -130,6 +196,26 @@ class SettingsScreen extends ConsumerWidget {
                     ref.read(debugModeProvider.notifier).setEnabled(value);
                   },
                 ),
+                if (isAndroid) ...[
+                  const Divider(height: 1),
+                  ListTile(
+                    key: const Key('setting-cleanup-apks'),
+                    leading: const Icon(Icons.cleaning_services_outlined),
+                    title: const Text('Dọn dẹp file cài đặt APK'),
+                    subtitle: Text(apkSubtitle),
+                    trailing: _isCleaningApks
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : TextButton(
+                            onPressed: _cleanupCachedApks,
+                            child: const Text('Dọn ngay'),
+                          ),
+                    onTap: _isCleaningApks ? null : _cleanupCachedApks,
+                  ),
+                ],
               ],
             ),
           ),

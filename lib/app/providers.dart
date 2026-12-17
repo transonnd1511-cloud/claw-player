@@ -469,6 +469,7 @@ final appUpdateCheckProvider = FutureProvider<AppUpdateInfo?>((ref) async {
   unawaited(
     ref.read(appUpdaterProvider).cleanupCachedApks(
           currentVersion: currentVersion,
+          maxAge: AppUpdater.defaultStaleApkAge,
         ),
   );
 
