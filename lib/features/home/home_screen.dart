@@ -10,6 +10,7 @@ import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/features/sports/sports_matches_view.dart';
 import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
+import 'package:claw_media/shared/adaptive_ui/media_poster_image.dart';
 import 'package:claw_media/shared/adaptive_ui/plugin_logo_avatar.dart';
 import 'package:claw_media/shared/adaptive_ui/skeleton_loader.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
@@ -457,6 +458,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ref.watch(enabledPluginsProvider(null)).valueOrNull ??
             const <PluginsCacheData>[];
     final updateAsync = ref.watch(appUpdateCheckProvider);
+    final historyAsync = ref.watch(historyListProvider);
+    final catalog = ref.watch(sourceGroupCatalogProvider);
     final activePlugin = activePluginAsync.valueOrNull;
 
     if (activePluginAsync.hasValue) {
@@ -606,6 +609,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       onDismiss: () =>
                           setState(() => _updateBannerDismissed = true),
                     ),
+              orElse: () => const SizedBox.shrink(),
+            ),
+          if (activePlugin != null &&
+              !_isLoading &&
+              !isSwitchingPlugin &&
+              _error == null &&
+              !(_sections.isNotEmpty &&
+                  _selectedCategoryId == _exploreCategoryId))
+            historyAsync.maybeWhen(
+              data: (entries) {
+                final visibleEntries = entries
+                    .where((e) => !catalog.isExtendedPluginId(e.pluginId))
+                    .take(10)
+                    .toList();
+                return visibleEntries.isEmpty
+                    ? const SizedBox.shrink()
+                    : _ContinueWatchingStrip(
+                        entries: visibleEntries,
+                      onOpenEntry: (entry) {
+                        if (entry.type == 'iptv') {
+                          _navigate('/iptv/${entry.pluginId}');
+                        } else {
+                          _navigate(
+                            buildMediaDetailRoute(
+                              entry.pluginId,
+                              entry.itemId,
+                              entry.type,
+                            ),
+                          );
+                        }
+                      },
+                      onViewAll: () => _navigate('/library'),
+                    );
+              },
               orElse: () => const SizedBox.shrink(),
             ),
           Expanded(
@@ -1348,6 +1385,150 @@ class _UpdateBannerState extends ConsumerState<_UpdateBanner> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ContinueWatchingStrip extends StatelessWidget {
+  const _ContinueWatchingStrip({
+    required this.entries,
+    required this.onOpenEntry,
+    required this.onViewAll,
+  });
+
+  final List<HistoryEntry> entries;
+  final ValueChanged<HistoryEntry> onOpenEntry;
+  final VoidCallback onViewAll;
+
+  String _subtitleFor(HistoryEntry entry) {
+    final ep = entry.lastEpisodeOrChapterName?.trim();
+    if (ep != null && ep.isNotEmpty) {
+      if (entry.type == 'movie' && entry.positionSeconds > 0) {
+        final mins = entry.positionSeconds ~/ 60;
+        final secs = entry.positionSeconds % 60;
+        return '$ep • ${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+      }
+      return ep;
+    }
+    if (entry.type == 'movie' && entry.positionSeconds > 0) {
+      final mins = entry.positionSeconds ~/ 60;
+      final secs = entry.positionSeconds % 60;
+      return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+    }
+    return entry.type.toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final horizontalPadding = DeviceLayout.horizontalPadding(context);
+
+    return Column(
+      key: const Key('home-continue-watching'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            8,
+            horizontalPadding,
+            4,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.history_toggle_off,
+                size: 18,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Tiếp tục xem / đọc',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: onViewAll,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                child: const Text('Lịch sử'),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 82,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+            itemCount: entries.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final entry = entries[index];
+              return SizedBox(
+                width: 210,
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => onOpenEntry(entry),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 56,
+                          height: double.infinity,
+                          child: MediaPosterImage(
+                            posterUrl: entry.posterUrl,
+                            fallbackIcon: mediaFallbackIconForType(entry.type),
+                          ),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  entry.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  _subtitleFor(entry),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 6),
+      ],
     );
   }
 }

@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/platform/device_control.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/core/storage/app_preferences.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -238,6 +240,9 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   NovelTheme _theme = NovelTheme.light;
 
   bool _isLoadingChapter = false;
+  bool _showChrome = true;
+  bool _keepScreenOn = true;
+  bool _volumeKeysEnabled = true;
   String? _chapterError;
   Timer? _scrollSaveTimer;
   int _lastKnownScrollPixels = 0;
@@ -267,6 +272,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
     );
     _lastKnownScrollPixels = widget.initialScrollOffset.round();
     _scrollController.addListener(_onScroll);
+    unawaited(_initReaderPrefs());
 
     if (widget.initialScrollOffset > 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -389,9 +395,45 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   void dispose() {
     _scrollSaveTimer?.cancel();
     _scrollController.removeListener(_onScroll);
+    unawaited(DeviceControl.setKeepScreenOn(false));
     unawaited(_saveHistory());
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _initReaderPrefs() async {
+    final prefs = ref.read(appPreferencesProvider);
+    final keepOn = await prefs.readBoolSetting(
+      AppPreferences.keyReaderKeepScreenOn,
+      defaultValue: true,
+    );
+    final volumeKeys = await prefs.readBoolSetting(
+      AppPreferences.keyReaderVolumeKeys,
+      defaultValue: true,
+    );
+    if (!mounted) return;
+    setState(() {
+      _keepScreenOn = keepOn;
+      _volumeKeysEnabled = volumeKeys;
+    });
+    unawaited(DeviceControl.setKeepScreenOn(keepOn));
+  }
+
+  Future<void> _toggleKeepScreenOn(bool value) async {
+    setState(() => _keepScreenOn = value);
+    unawaited(DeviceControl.setKeepScreenOn(value));
+    await ref.read(appPreferencesProvider).writeBoolSetting(
+          AppPreferences.keyReaderKeepScreenOn,
+          value,
+        );
+  }
+
+  Future<void> _toggleVolumeKeys(bool value) async {
+    setState(() => _volumeKeysEnabled = value);
+    await ref.read(appPreferencesProvider).writeBoolSetting(
+          AppPreferences.keyReaderVolumeKeys,
+          value,
+        );
   }
 
   @override
@@ -440,34 +482,74 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
         },
         child: Focus(
           autofocus: true,
+          onKeyEvent: (node, event) {
+            if (_volumeKeysEnabled && event is KeyDownEvent) {
+              if (event.logicalKey == LogicalKeyboardKey.audioVolumeDown) {
+                _scrollVertical(_keyboardScrollStep);
+                return KeyEventResult.handled;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.audioVolumeUp) {
+                _scrollVertical(-_keyboardScrollStep);
+                return KeyEventResult.handled;
+              }
+            }
+            return KeyEventResult.ignored;
+          },
           child: Scaffold(
             backgroundColor: palette.background,
-            appBar: AppBar(
-              backgroundColor: palette.barBackground,
-              foregroundColor: palette.foreground,
-              title: Text(
-                titleText,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              actions: [
-                IconButton(
-                  key: const Key('novel-settings-toggle'),
-                  tooltip: 'Reader settings',
-                  onPressed: () {
-                    setState(() => _showSettings = !_showSettings);
-                  },
-                  icon: Icon(_showSettings ? Icons.close : Icons.tune),
-                ),
-              ],
-            ),
+            appBar: _showChrome
+                ? AppBar(
+                    backgroundColor: palette.barBackground,
+                    foregroundColor: palette.foreground,
+                    title: Text(
+                      titleText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    actions: [
+                      IconButton(
+                        key: const Key('novel-settings-toggle'),
+                        tooltip: 'Reader settings',
+                        onPressed: () {
+                          setState(() => _showSettings = !_showSettings);
+                        },
+                        icon: Icon(_showSettings ? Icons.close : Icons.tune),
+                      ),
+                    ],
+                  )
+                : null,
             body: Column(
               children: [
-                Expanded(child: _buildReaderBody(context, palette)),
-                if (_showSettings) _buildSettingsPanel(context, palette),
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTapUp: (details) {
+                      if (_isLoadingChapter || _chapterError != null) return;
+                      final height = MediaQuery.sizeOf(context).height;
+                      if (height <= 0) return;
+                      final dy = details.localPosition.dy;
+                      if (dy < height * 0.25) {
+                        _scrollVertical(-_keyboardScrollStep);
+                      } else if (dy > height * 0.75) {
+                        _scrollVertical(_keyboardScrollStep);
+                      } else {
+                        setState(() {
+                          _showChrome = !_showChrome;
+                          if (!_showChrome) {
+                            _showSettings = false;
+                          }
+                        });
+                      }
+                    },
+                    child: _buildReaderBody(context, palette),
+                  ),
+                ),
+                if (_showChrome && _showSettings)
+                  _buildSettingsPanel(context, palette),
               ],
             ),
-            bottomNavigationBar: BottomAppBar(
+            bottomNavigationBar: _showChrome
+                ? BottomAppBar(
               color: palette.barBackground,
               height: 60,
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -504,7 +586,8 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
                   ),
                 ],
               ),
-            ),
+            )
+                : null,
           ),
         ),
       ),
@@ -704,6 +787,25 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
                   label: const Text('Sepia'),
                   selected: _theme == NovelTheme.sepia,
                   onSelected: (_) => setState(() => _theme = NovelTheme.sepia),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilterChip(
+                  key: const Key('novel-keep-screen-on'),
+                  label: const Text('Keep screen on'),
+                  selected: _keepScreenOn,
+                  onSelected: _toggleKeepScreenOn,
+                ),
+                FilterChip(
+                  key: const Key('novel-volume-keys'),
+                  label: const Text('Volume keys scroll'),
+                  selected: _volumeKeysEnabled,
+                  onSelected: _toggleVolumeKeys,
                 ),
               ],
             ),

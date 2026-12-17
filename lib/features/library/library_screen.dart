@@ -9,8 +9,32 @@ import 'package:material_ui/material_ui.dart';
 /// Displays persisted playback/reading History (with episode/chapter and
 /// resume position) and Favorites, with single-item remove and clear-all
 /// actions.
-class LibraryScreen extends ConsumerWidget {
+class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
+
+  @override
+  ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends ConsumerState<LibraryScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  String? _selectedType;
+
+  static const List<({String? type, String label})> _typeFilters = [
+    (type: null, label: 'All'),
+    (type: 'movie', label: 'Movie'),
+    (type: 'comic', label: 'Comic'),
+    (type: 'novel', label: 'Novel'),
+    (type: 'iptv', label: 'IPTV'),
+    (type: 'sports', label: 'Sports'),
+  ];
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   void _openItem(
     BuildContext context, {
@@ -71,7 +95,7 @@ class LibraryScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
@@ -84,27 +108,80 @@ class LibraryScreen extends ConsumerWidget {
             ],
           ),
         ),
-        body: TabBarView(
+        body: Column(
           children: [
-            _HistoryTab(
-              onOpen: (entry) => _openItem(
-                context,
-                pluginId: entry.pluginId,
-                itemId: entry.itemId,
-                type: entry.type,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+              child: TextField(
+                key: const Key('library-search-input'),
+                controller: _searchController,
+                onChanged: (value) =>
+                    setState(() => _searchQuery = value.trim().toLowerCase()),
+                decoration: InputDecoration(
+                  hintText: 'Filter library by title or source...',
+                  prefixIcon: const Icon(Icons.search),
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                  suffixIcon: _searchQuery.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear filter',
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                          icon: const Icon(Icons.clear),
+                        ),
+                ),
               ),
-              onRemove: (entry) => _removeHistoryEntry(ref, entry),
-              onClear: () => _clearHistory(ref),
             ),
-            _FavoritesTab(
-              onOpen: (entry) => _openItem(
-                context,
-                pluginId: entry.pluginId,
-                itemId: entry.itemId,
-                type: entry.type,
+            SizedBox(
+              height: 40,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: _typeFilters.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  final filter = _typeFilters[index];
+                  return ChoiceChip(
+                    label: Text(filter.label),
+                    selected: _selectedType == filter.type,
+                    onSelected: (_) =>
+                        setState(() => _selectedType = filter.type),
+                  );
+                },
               ),
-              onRemove: (entry) => _removeFavoriteEntry(ref, entry),
-              onClear: () => _clearFavorites(ref),
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _HistoryTab(
+                    searchQuery: _searchQuery,
+                    selectedType: _selectedType,
+                    onOpen: (entry) => _openItem(
+                      context,
+                      pluginId: entry.pluginId,
+                      itemId: entry.itemId,
+                      type: entry.type,
+                    ),
+                    onRemove: (entry) => _removeHistoryEntry(ref, entry),
+                    onClear: () => _clearHistory(ref),
+                  ),
+                  _FavoritesTab(
+                    searchQuery: _searchQuery,
+                    selectedType: _selectedType,
+                    onOpen: (entry) => _openItem(
+                      context,
+                      pluginId: entry.pluginId,
+                      itemId: entry.itemId,
+                      type: entry.type,
+                    ),
+                    onRemove: (entry) => _removeFavoriteEntry(ref, entry),
+                    onClear: () => _clearFavorites(ref),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -115,11 +192,15 @@ class LibraryScreen extends ConsumerWidget {
 
 class _HistoryTab extends ConsumerWidget {
   const _HistoryTab({
+    required this.searchQuery,
+    required this.selectedType,
     required this.onOpen,
     required this.onRemove,
     required this.onClear,
   });
 
+  final String searchQuery;
+  final String? selectedType;
   final ValueChanged<HistoryEntry> onOpen;
   final ValueChanged<HistoryEntry> onRemove;
   final VoidCallback onClear;
@@ -150,6 +231,26 @@ class _HistoryTab extends ConsumerWidget {
           );
         }
 
+        final filtered = entries.where((entry) {
+          if (selectedType != null && entry.type != selectedType) {
+            return false;
+          }
+          if (searchQuery.isNotEmpty) {
+            final matchesTitle =
+                entry.title.toLowerCase().contains(searchQuery);
+            final matchesPlugin =
+                entry.pluginId.toLowerCase().contains(searchQuery);
+            if (!matchesTitle && !matchesPlugin) return false;
+          }
+          return true;
+        }).toList();
+
+        if (filtered.isEmpty) {
+          return const Center(
+            child: Text('No history items match your filter.'),
+          );
+        }
+
         return Column(
           children: [
             Padding(
@@ -157,7 +258,7 @@ class _HistoryTab extends ConsumerWidget {
               child: Row(
                 children: [
                   Text(
-                    '${entries.length} item(s)',
+                    '${filtered.length} item(s)',
                     style: Theme.of(context).textTheme.labelLarge,
                   ),
                   const Spacer(),
@@ -172,10 +273,10 @@ class _HistoryTab extends ConsumerWidget {
             Expanded(
               child: ListView.separated(
                 padding: const EdgeInsets.all(16),
-                itemCount: entries.length,
+                itemCount: filtered.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {
-                  final entry = entries[index];
+                  final entry = filtered[index];
                   final positionLabel = _formatPosition(entry.positionSeconds);
                   final progressParts = <String>[
                     entry.type.toUpperCase(),
@@ -185,29 +286,46 @@ class _HistoryTab extends ConsumerWidget {
                     if (positionLabel.isNotEmpty) 'Resume $positionLabel',
                   ];
 
-                  return TvFocusCard(
-                    onTap: () => onOpen(entry),
-                    child: Card(
-                      margin: EdgeInsets.zero,
-                      child: ListTile(
-                        leading: _PosterThumbnail(
-                          posterUrl: entry.posterUrl,
-                          type: entry.type,
-                        ),
-                        title: Text(
-                          entry.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          progressParts.join(' • '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: IconButton(
-                          tooltip: 'Remove from history',
-                          onPressed: () => onRemove(entry),
-                          icon: const Icon(Icons.close),
+                  return Dismissible(
+                    key: ValueKey('history-${entry.pluginId}-${entry.itemId}'),
+                    direction: DismissDirection.endToStart,
+                    background: Container(
+                      alignment: Alignment.centerRight,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.delete_outline,
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                      ),
+                    ),
+                    onDismissed: (_) => onRemove(entry),
+                    child: TvFocusCard(
+                      onTap: () => onOpen(entry),
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        child: ListTile(
+                          leading: _PosterThumbnail(
+                            posterUrl: entry.posterUrl,
+                            type: entry.type,
+                          ),
+                          title: Text(
+                            entry.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            progressParts.join(' • '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Remove from history',
+                            onPressed: () => onRemove(entry),
+                            icon: const Icon(Icons.close),
+                          ),
                         ),
                       ),
                     ),
@@ -224,11 +342,15 @@ class _HistoryTab extends ConsumerWidget {
 
 class _FavoritesTab extends ConsumerWidget {
   const _FavoritesTab({
+    required this.searchQuery,
+    required this.selectedType,
     required this.onOpen,
     required this.onRemove,
     required this.onClear,
   });
 
+  final String searchQuery;
+  final String? selectedType;
   final ValueChanged<FavoriteEntry> onOpen;
   final ValueChanged<FavoriteEntry> onRemove;
   final VoidCallback onClear;
@@ -248,6 +370,26 @@ class _FavoritesTab extends ConsumerWidget {
           );
         }
 
+        final filtered = entries.where((entry) {
+          if (selectedType != null && entry.type != selectedType) {
+            return false;
+          }
+          if (searchQuery.isNotEmpty) {
+            final matchesTitle =
+                entry.title.toLowerCase().contains(searchQuery);
+            final matchesPlugin =
+                entry.pluginId.toLowerCase().contains(searchQuery);
+            if (!matchesTitle && !matchesPlugin) return false;
+          }
+          return true;
+        }).toList();
+
+        if (filtered.isEmpty) {
+          return const Center(
+            child: Text('No favorites match your filter.'),
+          );
+        }
+
         return Column(
           children: [
             Padding(
@@ -255,7 +397,7 @@ class _FavoritesTab extends ConsumerWidget {
               child: Row(
                 children: [
                   Text(
-                    '${entries.length} favorite(s)',
+                    '${filtered.length} favorite(s)',
                     style: Theme.of(context).textTheme.labelLarge,
                   ),
                   const Spacer(),
@@ -270,33 +412,53 @@ class _FavoritesTab extends ConsumerWidget {
             Expanded(
               child: ListView.separated(
                 padding: const EdgeInsets.all(16),
-                itemCount: entries.length,
+                itemCount: filtered.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {
-                  final entry = entries[index];
-                  return TvFocusCard(
-                    onTap: () => onOpen(entry),
-                    child: Card(
-                      margin: EdgeInsets.zero,
-                      child: ListTile(
-                        leading: _PosterThumbnail(
-                          posterUrl: entry.posterUrl,
-                          type: entry.type,
-                        ),
-                        title: Text(
-                          entry.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${entry.type.toUpperCase()} • ${entry.pluginId}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: IconButton(
-                          tooltip: 'Remove from favorites',
-                          onPressed: () => onRemove(entry),
-                          icon: const Icon(Icons.favorite, color: Colors.redAccent),
+                  final entry = filtered[index];
+                  return Dismissible(
+                    key: ValueKey('fav-${entry.pluginId}-${entry.itemId}'),
+                    direction: DismissDirection.endToStart,
+                    background: Container(
+                      alignment: Alignment.centerRight,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.delete_outline,
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                      ),
+                    ),
+                    onDismissed: (_) => onRemove(entry),
+                    child: TvFocusCard(
+                      onTap: () => onOpen(entry),
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        child: ListTile(
+                          leading: _PosterThumbnail(
+                            posterUrl: entry.posterUrl,
+                            type: entry.type,
+                          ),
+                          title: Text(
+                            entry.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            '${entry.type.toUpperCase()} • ${entry.pluginId}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Remove from favorites',
+                            onPressed: () => onRemove(entry),
+                            icon: const Icon(
+                              Icons.favorite,
+                              color: Colors.redAccent,
+                            ),
+                          ),
                         ),
                       ),
                     ),

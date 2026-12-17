@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/platform/device_control.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/core/storage/app_preferences.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -114,6 +116,9 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
   int _currentPageIndex = 0;
   bool _isZoomed = false;
   bool _isLoadingChapter = false;
+  bool _showChrome = true;
+  bool _keepScreenOn = true;
+  bool _volumeKeysEnabled = true;
   String? _chapterError;
 
   Chapter? get _currentChapter {
@@ -149,6 +154,44 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
 
     _scrollController.addListener(_onWebtoonScroll);
     _webtoonTransformController.addListener(_onWebtoonTransformChanged);
+    unawaited(_initReaderPrefs());
+  }
+
+  Future<void> _initReaderPrefs() async {
+    final prefs = ref.read(appPreferencesProvider);
+    final keepOn = await prefs.readBoolSetting(
+      AppPreferences.keyReaderKeepScreenOn,
+      defaultValue: true,
+    );
+    final volumeKeys = await prefs.readBoolSetting(
+      AppPreferences.keyReaderVolumeKeys,
+      defaultValue: true,
+    );
+    if (!mounted) return;
+    setState(() {
+      _keepScreenOn = keepOn;
+      _volumeKeysEnabled = volumeKeys;
+    });
+    unawaited(DeviceControl.setKeepScreenOn(keepOn));
+  }
+
+  Future<void> _toggleKeepScreenOn() async {
+    final next = !_keepScreenOn;
+    setState(() => _keepScreenOn = next);
+    unawaited(DeviceControl.setKeepScreenOn(next));
+    await ref.read(appPreferencesProvider).writeBoolSetting(
+          AppPreferences.keyReaderKeepScreenOn,
+          next,
+        );
+  }
+
+  Future<void> _toggleVolumeKeys() async {
+    final next = !_volumeKeysEnabled;
+    setState(() => _volumeKeysEnabled = next);
+    await ref.read(appPreferencesProvider).writeBoolSetting(
+          AppPreferences.keyReaderVolumeKeys,
+          next,
+        );
   }
 
   void _onWebtoonTransformChanged() {
@@ -349,6 +392,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     _webtoonTransformController.removeListener(_onWebtoonTransformChanged);
     _webtoonTransformController.dispose();
     _pageController.dispose();
+    unawaited(DeviceControl.setKeepScreenOn(false));
     unawaited(_saveHistory());
     super.dispose();
   }
@@ -393,57 +437,133 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
         },
         child: Focus(
           autofocus: true,
+          onKeyEvent: (node, event) {
+            if (_volumeKeysEnabled && event is KeyDownEvent) {
+              if (event.logicalKey == LogicalKeyboardKey.audioVolumeDown) {
+                if (_mode == ComicReadMode.webtoon) {
+                  _scrollVertical(_keyboardScrollStep);
+                } else {
+                  _handleNextStep();
+                }
+                return KeyEventResult.handled;
+              }
+              if (event.logicalKey == LogicalKeyboardKey.audioVolumeUp) {
+                if (_mode == ComicReadMode.webtoon) {
+                  _scrollVertical(-_keyboardScrollStep);
+                } else {
+                  _handlePrevStep();
+                }
+                return KeyEventResult.handled;
+              }
+            }
+            return KeyEventResult.ignored;
+          },
           child: Scaffold(
             backgroundColor: Colors.black,
-            appBar: AppBar(
-              title: Text(
-                titleText,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(48),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Row(
-                    children: [
-                      SegmentedButton<ComicReadMode>(
-                        key: const Key('comic-mode-toggle'),
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment<ComicReadMode>(
-                            value: ComicReadMode.webtoon,
-                            icon: Icon(Icons.view_day_outlined, size: 16),
-                            label: Text('Webtoon'),
-                          ),
-                          ButtonSegment<ComicReadMode>(
-                            value: ComicReadMode.paged,
-                            icon: Icon(Icons.auto_stories_outlined, size: 16),
-                            label: Text('Paged'),
-                          ),
-                        ],
-                        selected: {_mode},
-                        onSelectionChanged: (selection) {
-                          if (selection.isNotEmpty) {
-                            _switchMode(selection.first);
-                          }
-                        },
-                      ),
-                      const Spacer(),
-                      if (images.isNotEmpty)
-                        Text(
-                          _mode == ComicReadMode.paged
-                              ? 'Page ${_currentPageIndex + 1}/${images.length}'
-                              : '${images.length} pages',
-                          style: Theme.of(context).textTheme.labelMedium,
+            appBar: _showChrome
+                ? AppBar(
+                    title: Text(
+                      titleText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    actions: [
+                      IconButton(
+                        key: const Key('comic-keep-screen-on'),
+                        tooltip: _keepScreenOn
+                            ? 'Keep screen on: ON'
+                            : 'Keep screen on: OFF',
+                        onPressed: _toggleKeepScreenOn,
+                        icon: Icon(
+                          _keepScreenOn
+                              ? Icons.brightness_high
+                              : Icons.brightness_low,
                         ),
+                      ),
+                      IconButton(
+                        key: const Key('comic-volume-keys-toggle'),
+                        tooltip: _volumeKeysEnabled
+                            ? 'Volume keys: ON'
+                            : 'Volume keys: OFF',
+                        onPressed: _toggleVolumeKeys,
+                        icon: Icon(
+                          _volumeKeysEnabled
+                              ? Icons.volume_up
+                              : Icons.volume_off,
+                        ),
+                      ),
                     ],
-                  ),
-                ),
-              ),
+                    bottom: PreferredSize(
+                      preferredSize: const Size.fromHeight(48),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: Row(
+                          children: [
+                            SegmentedButton<ComicReadMode>(
+                              key: const Key('comic-mode-toggle'),
+                              showSelectedIcon: false,
+                              segments: const [
+                                ButtonSegment<ComicReadMode>(
+                                  value: ComicReadMode.webtoon,
+                                  icon: Icon(Icons.view_day_outlined, size: 16),
+                                  label: Text('Webtoon'),
+                                ),
+                                ButtonSegment<ComicReadMode>(
+                                  value: ComicReadMode.paged,
+                                  icon: Icon(Icons.auto_stories_outlined, size: 16),
+                                  label: Text('Paged'),
+                                ),
+                              ],
+                              selected: {_mode},
+                              onSelectionChanged: (selection) {
+                                if (selection.isNotEmpty) {
+                                  _switchMode(selection.first);
+                                }
+                              },
+                            ),
+                            const Spacer(),
+                            if (images.isNotEmpty)
+                              Text(
+                                _mode == ComicReadMode.paged
+                                    ? 'Page ${_currentPageIndex + 1}/${images.length}'
+                                    : '${images.length} pages',
+                                style: Theme.of(context).textTheme.labelMedium,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : null,
+            body: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTapUp: (details) {
+                if (_isZoomed || _isLoadingChapter || _chapterError != null) {
+                  return;
+                }
+                final width = MediaQuery.sizeOf(context).width;
+                if (width <= 0) return;
+                final dx = details.localPosition.dx;
+                if (dx < width * 0.28) {
+                  if (_mode == ComicReadMode.webtoon) {
+                    _scrollVertical(-_keyboardScrollStep);
+                  } else {
+                    _handlePrevStep();
+                  }
+                } else if (dx > width * 0.72) {
+                  if (_mode == ComicReadMode.webtoon) {
+                    _scrollVertical(_keyboardScrollStep);
+                  } else {
+                    _handleNextStep();
+                  }
+                } else {
+                  setState(() => _showChrome = !_showChrome);
+                }
+              },
+              child: _buildReaderBody(context, images),
             ),
-            body: _buildReaderBody(context, images),
-            bottomNavigationBar: BottomAppBar(
+            bottomNavigationBar: _showChrome
+                ? BottomAppBar(
               height: 60,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
@@ -477,7 +597,8 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
                   ),
                 ],
               ),
-            ),
+            )
+                : null,
           ),
         ),
       ),

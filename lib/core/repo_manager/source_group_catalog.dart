@@ -112,6 +112,12 @@ class SourceGroupCatalog {
     );
   }
 
+  /// Whether any extended source matches [pluginId].
+  bool isExtendedPluginId(String pluginId) {
+    final suffix = '\n$pluginId';
+    return _extendedPluginKeys.any((key) => key.endsWith(suffix));
+  }
+
   /// Effective group ID for [plugin], falling back to `plugin.type`.
   String groupIdFor(PluginsCacheData plugin) {
     return _pluginGroupByKey[_pluginKey(plugin.repoUrl, plugin.pluginId)] ??

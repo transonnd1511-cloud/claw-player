@@ -15,6 +15,9 @@ class AppPreferences {
   static const String keyShowExtendedSources = 'show_extended_sources';
   static const String keyDebugMode = 'debug_mode';
   static const String keyPlayerControlsAlignment = 'player_controls_alignment';
+  static const String keySearchHistory = 'search_history';
+  static const String keyReaderKeepScreenOn = 'reader_keep_screen_on';
+  static const String keyReaderVolumeKeys = 'reader_volume_keys';
 
   final Future<Directory> Function()? _customDirectoryProvider;
 
@@ -90,6 +93,30 @@ class AppPreferences {
 
   /// Persists a boolean setting [value] under [key].
   Future<void> writeBoolSetting(String key, bool value) async {
+    try {
+      final file = await _resolveFile(_settingsFileName);
+      if (file == null) return;
+      final map = await _readSettingsMap();
+      map[key] = value;
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode(map), flush: true);
+    } catch (_) {
+      // Best-effort persistence.
+    }
+  }
+
+  /// Reads a string list setting by [key], returning an empty list if unset.
+  Future<List<String>> readStringListSetting(String key) async {
+    final map = await _readSettingsMap();
+    final value = map[key];
+    if (value is List) {
+      return value.whereType<String>().where((e) => e.isNotEmpty).toList();
+    }
+    return const [];
+  }
+
+  /// Persists a string list [value] under [key].
+  Future<void> writeStringListSetting(String key, List<String> value) async {
     try {
       final file = await _resolveFile(_settingsFileName);
       if (file == null) return;

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/repo_manager/source_group_catalog.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/core/storage/app_preferences.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/adaptive_ui/media_poster_image.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
@@ -54,6 +57,51 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   bool _canLoadMore = false;
   List<_SearchResultHit> _results = const [];
   List<String> _pluginErrors = const [];
+  List<String> _recentQueries = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRecentQueries();
+  }
+
+  Future<void> _loadRecentQueries() async {
+    final prefs = ref.read(appPreferencesProvider);
+    final saved = await prefs.readStringListSetting(
+      AppPreferences.keySearchHistory,
+    );
+    if (!mounted) return;
+    setState(() => _recentQueries = saved);
+  }
+
+  Future<void> _recordSearchQuery(String query) async {
+    final updated = <String>[
+      query,
+      ..._recentQueries.where((q) => q.toLowerCase() != query.toLowerCase()),
+    ].take(12).toList();
+    setState(() => _recentQueries = updated);
+    await ref.read(appPreferencesProvider).writeStringListSetting(
+          AppPreferences.keySearchHistory,
+          updated,
+        );
+  }
+
+  Future<void> _removeRecentQuery(String query) async {
+    final updated = _recentQueries.where((q) => q != query).toList();
+    setState(() => _recentQueries = updated);
+    await ref.read(appPreferencesProvider).writeStringListSetting(
+          AppPreferences.keySearchHistory,
+          updated,
+        );
+  }
+
+  Future<void> _clearRecentQueries() async {
+    setState(() => _recentQueries = const []);
+    await ref.read(appPreferencesProvider).writeStringListSetting(
+          AppPreferences.keySearchHistory,
+          const [],
+        );
+  }
 
   @override
   void dispose() {
@@ -77,6 +125,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final query = _queryController.text.trim();
     if (query.isEmpty) {
       return;
+    }
+    if (!loadMore) {
+      unawaited(_recordSearchQuery(query));
     }
 
     final allEnabled =
@@ -340,6 +391,55 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
 
     if (!_hasSearched) {
+      if (_recentQueries.isNotEmpty) {
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.history, size: 18),
+                const SizedBox(width: 8),
+                Text(
+                  'Recent Searches',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: _clearRecentQueries,
+                  child: const Text('Clear'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final recent in _recentQueries)
+                  InputChip(
+                    key: ValueKey('recent-search-$recent'),
+                    label: Text(recent),
+                    onPressed: () {
+                      _queryController.text = recent;
+                      _runSearch();
+                    },
+                    onDeleted: () => _removeRecentQuery(recent),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 24),
+            Text(
+              filteredPlugins.isEmpty
+                  ? 'Enable a source repository first in Sources, then search here.'
+                  : 'Enter a keyword to search across ${filteredPlugins.length} enabled source(s).',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+            ),
+          ],
+        );
+      }
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),

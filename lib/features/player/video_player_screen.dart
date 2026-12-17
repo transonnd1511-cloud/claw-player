@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/platform/device_control.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/player/embed_webview_player.dart';
@@ -233,6 +234,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   bool _isLocked = false;
   bool _isFullscreen = false;
   bool _isMuted = false;
+  bool _pipSupported = false;
+  bool _isInPipMode = false;
+  bool _isSpeedBoostActive = false;
+  bool _isPortraitOrientation = false;
+  double _speedBeforeBoost = 1.0;
 
   double _playbackSpeed = 1.0;
   _VideoAspectPreset _aspectPreset = _VideoAspectPreset.contain;
@@ -326,6 +332,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         ? 0
         : widget.initialIndex.clamp(0, _streams.length - 1);
     _currentEpisodeIndex = widget.initialEpisodeIndex;
+    DeviceControl.isInPipMode.addListener(_onPipModeChanged);
+    unawaited(_initPipSupport());
     if (_currentEpisodeIndex == null &&
         widget.episodes.isNotEmpty &&
         widget.episodeId != null) {
@@ -1433,6 +1441,59 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _showHud(next ? 'Fullscreen' : 'Exit Fullscreen');
   }
 
+  Future<void> _initPipSupport() async {
+    final supported = await DeviceControl.isPipSupported();
+    if (!mounted) return;
+    setState(() => _pipSupported = supported);
+    if (supported && !_isAudioOnly) {
+      await DeviceControl.setAutoPipOnLeave(true);
+    }
+  }
+
+  void _onPipModeChanged() {
+    final active = DeviceControl.isInPipMode.value;
+    if (!mounted || _isInPipMode == active) return;
+    setState(() => _isInPipMode = active);
+  }
+
+  Future<void> _enterPipMode() async {
+    if (_isLocked || !_pipSupported || _isAudioOnly) return;
+    await DeviceControl.enterPip();
+  }
+
+  void _toggleOrientation() {
+    if (_isLocked || !_isMobilePlatform) return;
+    final nextPortrait = !_isPortraitOrientation;
+    setState(() => _isPortraitOrientation = nextPortrait);
+    if (nextPortrait) {
+      _applyPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ]);
+      _showHud('Portrait');
+    } else {
+      _applyPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      _showHud('Landscape');
+    }
+    _scheduleOsdHide();
+  }
+
+  void _startSpeedBoost() {
+    if (_isLocked || _isInPipMode || _isSpeedBoostActive) return;
+    _speedBeforeBoost = _playbackSpeed;
+    setState(() => _isSpeedBoostActive = true);
+    unawaited(_player?.setRate(2.0));
+  }
+
+  void _endSpeedBoost() {
+    if (!_isSpeedBoostActive) return;
+    setState(() => _isSpeedBoostActive = false);
+    unawaited(_player?.setRate(_speedBeforeBoost));
+  }
+
   Future<void> _handleBack() async {
     await _saveHistory(invalidateProvider: true);
     if (!mounted) return;
@@ -1468,6 +1529,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (_isMobilePlatform) {
       _applyPreferredOrientations(DeviceOrientation.values);
     }
+    DeviceControl.isInPipMode.removeListener(_onPipModeChanged);
+    unawaited(DeviceControl.setAutoPipOnLeave(false));
     if (_isFullscreen || _isMobilePlatform) {
       _applySystemUiMode(SystemUiMode.edgeToEdge);
     }
@@ -1608,27 +1671,32 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                   children: [
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: _isLocked ? null : _toggleOsd,
-                      onDoubleTapDown: _isLocked
+                      onTap: (_isLocked || _isInPipMode) ? null : _toggleOsd,
+                      onDoubleTapDown: (_isLocked || _isInPipMode)
                           ? null
                           : (details) =>
                                 _lastDoubleTapPosition = details.localPosition,
-                      onDoubleTap: _isLocked
+                      onDoubleTap: (_isLocked || _isInPipMode)
                           ? null
                           : () => _handleDoubleTap(constraints.maxWidth),
-                      onVerticalDragStart: _isLocked
+                      onLongPressStart: (_isLocked || _isInPipMode || _isIptv || _isAudioOnly)
+                          ? null
+                          : (_) => _startSpeedBoost(),
+                      onLongPressEnd: (_) => _endSpeedBoost(),
+                      onLongPressCancel: _endSpeedBoost,
+                      onVerticalDragStart: (_isLocked || _isInPipMode)
                           ? null
                           : (details) => _handleVerticalDragStart(
                               details,
                               constraints.maxWidth,
                             ),
-                      onVerticalDragUpdate: _isLocked
+                      onVerticalDragUpdate: (_isLocked || _isInPipMode)
                           ? null
                           : (details) => _handleVerticalDragUpdate(
                               details,
                               constraints.maxHeight,
                             ),
-                      onVerticalDragEnd: _isLocked
+                      onVerticalDragEnd: (_isLocked || _isInPipMode)
                           ? null
                           : _handleVerticalDragEnd,
                       child: _buildVideoSurface(),
@@ -1636,13 +1704,50 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     if (_isBuffering || _isSwitchingEpisode)
                       const Center(child: CircularProgressIndicator()),
                     if (_isDualCcActive) _buildDualSubtitleOverlay(),
+                    if (_isSpeedBoostActive && !_isInPipMode)
+                      Positioned(
+                        top: 24,
+                        left: 0,
+                        right: 0,
+                        child: Center(
+                          child: Container(
+                            key: const Key('player-speed-boost-pill'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black87,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.fast_forward,
+                                  color: Colors.white,
+                                  size: 16,
+                                ),
+                                SizedBox(width: 6),
+                                Text(
+                                  '2.0x',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 250),
                       switchInCurve: Curves.easeOut,
                       switchOutCurve: Curves.easeIn,
-                      child: (_osdVisible && !_isLocked)
+                      child: (_osdVisible && !_isLocked && !_isInPipMode)
                           ? IgnorePointer(
-                              ignoring: !_osdVisible || _isLocked,
+                              ignoring: !_osdVisible || _isLocked || _isInPipMode,
                               child: _buildOsdOverlay(
                                 context,
                                 canSwitchPrevNext: canSwitchPrevNext,
@@ -1652,11 +1757,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                               key: Key('player-osd-hidden'),
                             ),
                     ),
-                    if (_autoNextCountdown != null && !_isLocked)
+                    if (_autoNextCountdown != null && !_isLocked && !_isInPipMode)
                       _buildAutoNextBanner(context),
-                    if (_playbackError != null) _buildErrorOverlay(context),
-                    if (_hudMessage != null) _buildTransientHud(),
-                    if (_isLocked) _buildUnlockButton(),
+                    if (_playbackError != null && !_isInPipMode)
+                      _buildErrorOverlay(context),
+                    if (_hudMessage != null && !_isInPipMode)
+                      _buildTransientHud(),
+                    if (_isLocked && !_isInPipMode) _buildUnlockButton(),
                   ],
                 );
               },
@@ -2331,6 +2438,24 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                         color: Colors.white,
                         onPressed: () => unawaited(_pickLocalSubtitleFile()),
                         icon: const Icon(Icons.upload_file),
+                      ),
+                    if (_pipSupported && !_isAudioOnly)
+                      IconButton(
+                        key: const Key('player-pip-button'),
+                        tooltip: 'Picture-in-Picture',
+                        color: Colors.white,
+                        onPressed: () => unawaited(_enterPipMode()),
+                        icon: const Icon(Icons.picture_in_picture_alt),
+                      ),
+                    if (_isMobilePlatform && !_isAudioOnly)
+                      IconButton(
+                        key: const Key('player-orientation-button'),
+                        tooltip: _isPortraitOrientation
+                            ? 'Switch to Landscape'
+                            : 'Switch to Portrait',
+                        color: Colors.white,
+                        onPressed: _toggleOrientation,
+                        icon: const Icon(Icons.screen_rotation),
                       ),
                     if (!_isAudioOnly)
                       IconButton(
