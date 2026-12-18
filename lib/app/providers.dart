@@ -14,7 +14,6 @@ import 'package:claw_media/core/repo_manager/sync_bundle_service.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/core/storage/app_preferences.dart';
-import 'package:claw_media/core/sync/google_drive_sync_service.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -179,32 +178,6 @@ final fullBackupServiceProvider = Provider<FullBackupService>((ref) {
     ref.watch(appDatabaseProvider),
     ref.watch(syncBundleServiceProvider),
     ref.watch(appPreferencesProvider),
-  );
-});
-
-/// Google Drive `appDataFolder` sync service using Google Sign-In and OAuth Device Flow.
-final googleDriveSyncServiceProvider = Provider<GoogleDriveSyncService>((ref) {
-  const defineClientId = String.fromEnvironment('GOOGLE_TV_CLIENT_ID');
-  const defineClientSecret = String.fromEnvironment('GOOGLE_TV_CLIENT_SECRET');
-  var clientId = defineClientId.trim();
-  var clientSecret = defineClientSecret.trim();
-  try {
-    if (dotenv.isInitialized) {
-      if (clientId.isEmpty) {
-        clientId = (dotenv.env['GOOGLE_TV_CLIENT_ID'] ?? '').trim();
-      }
-      if (clientSecret.isEmpty) {
-        clientSecret = (dotenv.env['GOOGLE_TV_CLIENT_SECRET'] ?? '').trim();
-      }
-    }
-  } catch (_) {
-    // Ignore when dotenv is not loaded in tests.
-  }
-  return GoogleDriveSyncService(
-    ref.watch(dioProvider),
-    ref.watch(appPreferencesProvider),
-    defaultDeviceClientId: clientId,
-    defaultDeviceClientSecret: clientSecret,
   );
 });
 
@@ -380,26 +353,6 @@ final playerBackgroundAudioProvider =
   );
 });
 
-/// Controls automatic Google Drive backup sync.
-final googleDriveAutoSyncProvider =
-    StateNotifierProvider<PersistedBoolNotifier, bool>((ref) {
-  return PersistedBoolNotifier(
-    prefs: ref.watch(appPreferencesProvider),
-    key: AppPreferences.keyGoogleDriveAutoSync,
-    initialValue: false,
-  );
-});
-
-/// ISO-8601 timestamp string of the last successful Google Drive sync.
-final googleDriveLastSyncProvider =
-    StateNotifierProvider<PersistedStringNotifier, String>((ref) {
-  return PersistedStringNotifier(
-    prefs: ref.watch(appPreferencesProvider),
-    key: AppPreferences.keyGoogleDriveLastSyncAt,
-    defaultValue: '',
-  );
-});
-
 /// Loads the last persisted active plugin ID on app startup.
 final savedActivePluginIdProvider = FutureProvider<String?>((ref) {
   return ref.watch(appPreferencesProvider).readActivePluginId();
@@ -511,7 +464,7 @@ final favoritesListProvider = FutureProvider<List<FavoriteEntry>>((ref) {
   return ref.watch(appDatabaseProvider).getFavorites();
 });
 
-const String fallbackAppVersion = '1.0.15';
+const String fallbackAppVersion = '1.0.16';
 
 /// Resolves the running app semantic version (`X.Y.Z`), falling back to
 /// [fallbackAppVersion] in headless/test environments.

@@ -109,6 +109,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
 
   final Map<String, ChapterContent> _chapterCache = {};
   final Set<String> _preloadingChapterIds = {};
+  final Set<String> _preloadedImageUrls = {};
 
   late int _currentChapterIndex;
   late ChapterContent _currentContent;
@@ -155,6 +156,11 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     _scrollController.addListener(_onWebtoonScroll);
     _webtoonTransformController.addListener(_onWebtoonTransformChanged);
     unawaited(_initReaderPrefs());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _preloadUpcomingPages(_currentPageIndex);
+      }
+    });
   }
 
   Future<void> _initReaderPrefs() async {
@@ -208,6 +214,42 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     if (position.maxScrollExtent <= 0) return;
     if (position.pixels >= position.maxScrollExtent * 0.75) {
       unawaited(_preloadNextChapter());
+    }
+  }
+
+  void _preloadUpcomingPages(int fromIndex, {int count = 4}) {
+    if (!mounted) return;
+    final images = _currentContent.images;
+    if (images.isEmpty) return;
+
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cacheWidth = (screenWidth * dpr).round().clamp(480, 1440);
+
+    final start = (fromIndex + 1).clamp(0, images.length);
+    final end = (fromIndex + count + 1).clamp(0, images.length);
+    for (var i = start; i < end; i++) {
+      final img = images[i];
+      if (img.url.trim().isEmpty || !_preloadedImageUrls.add(img.url)) {
+        continue;
+      }
+      final provider = ResizeImage.resizeIfNeeded(
+        cacheWidth,
+        null,
+        NetworkImage(
+          img.url,
+          headers: img.headers.isEmpty ? null : img.headers,
+        ),
+      );
+      unawaited(
+        precacheImage(
+          provider,
+          context,
+          onError: (_, _) {
+            _preloadedImageUrls.remove(img.url);
+          },
+        ),
+      );
     }
   }
 
@@ -306,6 +348,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     if (_pageController.hasClients) {
       _pageController.jumpToPage(0);
     }
+    _preloadedImageUrls.clear();
     setState(() {
       _currentChapterIndex = targetIndex;
       _currentContent = content;
@@ -313,6 +356,11 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
       _isZoomed = false;
       _isLoadingChapter = false;
       _chapterError = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _preloadUpcomingPages(0);
+      }
     });
   }
 
@@ -656,6 +704,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
               : const AlwaysScrollableScrollPhysics(),
           itemCount: images.length,
           itemBuilder: (context, index) {
+            _preloadUpcomingPages(index);
             return _ComicPageImage(
               image: images[index],
               pageNumber: index + 1,
@@ -674,6 +723,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
       itemCount: images.length,
       onPageChanged: (index) {
         setState(() => _currentPageIndex = index);
+        _preloadUpcomingPages(index);
         if (index >= images.length - 2) {
           unawaited(_preloadNextChapter());
         }

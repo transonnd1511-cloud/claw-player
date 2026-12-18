@@ -19,14 +19,6 @@ class AppPreferences {
   static const String keyReaderKeepScreenOn = 'reader_keep_screen_on';
   static const String keyReaderVolumeKeys = 'reader_volume_keys';
   static const String keyPlayerBackgroundAudio = 'player_background_audio';
-  static const String keyGoogleDriveAutoSync = 'google_drive_auto_sync';
-  static const String keyGoogleDriveLastSyncAt = 'google_drive_last_sync_at';
-  static const String keyGoogleDeviceRefreshToken =
-      'google_device_refresh_token';
-  static const String keyGoogleDeviceUserEmail = 'google_device_user_email';
-  static const String keyGoogleDeviceClientId = 'google_device_client_id';
-  static const String keyGoogleDeviceClientSecret =
-      'google_device_client_secret';
 
   final Future<Directory> Function()? _customDirectoryProvider;
 
@@ -164,10 +156,7 @@ class AppPreferences {
 
   /// Exports a copy of all persisted settings for backup/sync.
   Future<Map<String, dynamic>> exportSettingsMap() async {
-    final map = await _readSettingsMap();
-    map.remove(keyGoogleDeviceRefreshToken);
-    map.remove(keyGoogleDeviceClientSecret);
-    return map;
+    return _readSettingsMap();
   }
 
   /// Imports settings from [incoming] into the settings store.
@@ -181,7 +170,6 @@ class AppPreferences {
       if (file == null) return;
       final base = merge ? await _readSettingsMap() : <String, dynamic>{};
       for (final entry in incoming.entries) {
-        if (entry.key == keyGoogleDriveLastSyncAt) continue;
         base[entry.key] = entry.value;
       }
       await file.parent.create(recursive: true);
