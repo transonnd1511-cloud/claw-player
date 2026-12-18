@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.15",
+    "latestVersion": "1.0.16",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Tự động chuyển server & đổi nguồn nhanh trong trình phát, thêm điều khiển màn hình khóa (MediaSession) + phát âm thanh nền, sao lưu JSON và đồng bộ Google Drive (hỗ trợ OAuth Device Flow qua QR cho Smart TV).",
+    "changelog": "Tải trước 4 trang tiếp theo khi đọc truyện tranh (cả cuộn dọc Webtoon và lật trang Paged), gỡ bỏ đồng bộ Google Drive và giữ nguyên sao lưu/khôi phục file JSON cục bộ.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.15/claw-media-v1.0.15.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.15/claw-media-v1.0.15.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.16/claw-media-v1.0.16.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.16/claw-media-v1.0.16.apk"
     }
   }
 }
