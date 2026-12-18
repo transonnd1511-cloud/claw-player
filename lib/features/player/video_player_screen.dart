@@ -6,6 +6,7 @@ import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/player/embed_webview_player.dart';
 import 'package:claw_media/features/player/player_episodes_sheet.dart';
+import 'package:claw_media/features/player/player_source_switch_sheet.dart';
 import 'package:claw_media/features/player/subtitle_parser.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:file_picker/file_picker.dart';
@@ -184,7 +185,8 @@ class VideoPlayerScreen extends ConsumerStatefulWidget {
   ConsumerState<VideoPlayerScreen> createState() => _VideoPlayerScreenState();
 }
 
-class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
+class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
+    with WidgetsBindingObserver {
   static const Duration _seekStep = Duration(seconds: 10);
   static const Duration _osdAutoHideDelay = Duration(seconds: 5);
   static const Duration _historySaveInterval = Duration(seconds: 10);
@@ -208,8 +210,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Timer? _osdTimer;
   Timer? _autoNextTimer;
   Timer? _hudTimer;
+  Timer? _stallTimer;
 
   late List<StreamSource> _streams;
+  late List<Episode> _episodes;
+  String? _activePluginId;
+  String? _activeItemId;
+  final Set<int> _triedStreamIndices = <int>{};
+  DateTime? _lastMediaSessionSyncAt;
   late int _currentStreamIndex;
   late int _currentChannelIndex;
   int? _currentEpisodeIndex;
@@ -268,9 +276,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
   bool get _hasNextEpisode =>
       !_isIptv &&
-      widget.pluginId != null &&
+      _activePluginId != null &&
       _currentEpisodeIndex != null &&
-      _currentEpisodeIndex! + 1 < widget.episodes.length;
+      _currentEpisodeIndex! + 1 < _episodes.length;
 
   IptvChannel? get _activeChannel {
     if (!_isIptv || widget.channels.isEmpty) return null;
@@ -322,22 +330,28 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _db = ref.read(appDatabaseProvider);
     _pluginRepo = ref.read(pluginRepositoryProvider);
     _streams = List<StreamSource>.of(widget.streams);
+    _episodes = List<Episode>.of(widget.episodes);
+    _activePluginId = widget.pluginId;
+    _activeItemId = widget.itemId;
     _currentChannelIndex = widget.channels.isEmpty
         ? 0
         : widget.initialIndex.clamp(0, widget.channels.length - 1);
     _currentStreamIndex = _streams.isEmpty
         ? 0
         : widget.initialIndex.clamp(0, _streams.length - 1);
+    _triedStreamIndices.add(_currentStreamIndex);
     _currentEpisodeIndex = widget.initialEpisodeIndex;
     DeviceControl.isInPipMode.addListener(_onPipModeChanged);
+    DeviceControl.setMediaActionHandler(_handleMediaAction);
     unawaited(_initPipSupport());
     if (_currentEpisodeIndex == null &&
-        widget.episodes.isNotEmpty &&
+        _episodes.isNotEmpty &&
         widget.episodeId != null) {
-      final matched = widget.episodes.indexWhere(
+      final matched = _episodes.indexWhere(
         (ep) => ep.id == widget.episodeId,
       );
       if (matched >= 0) {
@@ -390,10 +404,12 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             }
           });
           if (playing) {
+            _stallTimer?.cancel();
             _scheduleOsdHide();
           } else {
             _osdTimer?.cancel();
           }
+          _syncMediaSession(force: true);
         }),
       );
       _subscriptions.add(
@@ -408,6 +424,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             }
             _position = position;
           });
+          _syncMediaSession();
         }),
       );
       _subscriptions.add(
@@ -427,6 +444,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         player.stream.buffering.listen((buffering) {
           if (!mounted) return;
           setState(() => _isBuffering = buffering);
+          if (buffering && !_isOpeningMedia && !_isIptv && _streams.length > 1) {
+            _stallTimer?.cancel();
+            _stallTimer = Timer(const Duration(seconds: 12), () {
+              if (!mounted || !_isBuffering || _isOpeningMedia) return;
+              unawaited(_tryAutoFallback('Kết nối chậm hoặc nguồn bị treo'));
+            });
+          } else {
+            _stallTimer?.cancel();
+          }
         }),
       );
       _subscriptions.add(
@@ -450,7 +476,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             return;
           }
           _cancelAutoNext();
-          setState(() => _playbackError = error);
+          unawaited(_tryAutoFallback(error));
         }),
       );
       _subscriptions.add(
@@ -556,7 +582,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _playbackError = error.toString());
+        await _tryAutoFallback(error.toString());
       }
     } finally {
       if (mounted) {
@@ -566,7 +592,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   }
 
   void _startHistoryTimer() {
-    if (widget.pluginId == null || (!_isIptv && widget.itemId == null)) {
+    if (_activePluginId == null || (!_isIptv && _activeItemId == null)) {
       return;
     }
     _historyTimer = Timer.periodic(_historySaveInterval, (_) {
@@ -575,7 +601,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   }
 
   Future<void> _saveHistory({bool invalidateProvider = false}) async {
-    final pluginId = widget.pluginId;
+    final pluginId = _activePluginId;
     if (pluginId == null) return;
 
     try {
@@ -593,7 +619,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
           positionSeconds: 0,
         );
       } else {
-        final itemId = widget.itemId;
+        final itemId = _activeItemId;
         if (itemId == null) return;
         await _db.upsertHistory(
           pluginId: pluginId,
@@ -672,7 +698,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         _autoNextTimer = null;
         final nextIndex = (_currentEpisodeIndex ?? -1) + 1;
         setState(() => _autoNextCountdown = null);
-        if (nextIndex >= 0 && nextIndex < widget.episodes.length) {
+        if (nextIndex >= 0 && nextIndex < _episodes.length) {
           unawaited(_switchToEpisode(nextIndex));
         }
       } else {
@@ -734,22 +760,22 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   }
 
   Future<void> _switchToEpisode(int targetIndex) async {
-    if (widget.episodes.isEmpty ||
-        widget.pluginId == null ||
+    if (_episodes.isEmpty ||
+        _activePluginId == null ||
         _isSwitchingEpisode ||
         targetIndex < 0 ||
-        targetIndex >= widget.episodes.length ||
+        targetIndex >= _episodes.length ||
         targetIndex == _currentEpisodeIndex) {
       return;
     }
 
     _cancelAutoNext();
     _revealOsd();
-    final nextEpisode = widget.episodes[targetIndex];
+    final nextEpisode = _episodes[targetIndex];
     setState(() => _isSwitchingEpisode = true);
     try {
       final result = await _pluginRepo.getStream(
-        widget.pluginId!,
+        _activePluginId!,
         nextEpisode.id,
       );
       if (!mounted) return;
@@ -759,6 +785,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         _currentEpisodeName = nextEpisode.name;
         _streams = List<StreamSource>.of(result.streams);
         _currentStreamIndex = 0;
+        _triedStreamIndices
+          ..clear()
+          ..add(0);
         _selectedSubtitleIndex = -1;
         _position = Duration.zero;
         _duration = Duration.zero;
@@ -767,6 +796,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       });
       await _openCurrentMedia(stopBeforeOpen: true);
       await _saveHistory(invalidateProvider: true);
+      _syncMediaSession(force: true);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -777,7 +807,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   }
 
   Future<void> _switchEpisode(int delta) async {
-    if (widget.episodes.length <= 1 || _currentEpisodeIndex == null) {
+    if (_episodes.length <= 1 || _currentEpisodeIndex == null) {
       return;
     }
     await _switchToEpisode(_currentEpisodeIndex! + delta);
@@ -786,9 +816,131 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   void _handleTrackStep(int delta) {
     if (_isIptv) {
       unawaited(_switchChannel(delta));
-    } else if (widget.episodes.length > 1) {
+    } else if (_episodes.length > 1) {
       unawaited(_switchEpisode(delta));
     }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.paused) {
+      final allowBackground = ref.read(playerBackgroundAudioProvider);
+      if (!allowBackground && !_isInPipMode && _isPlaying) {
+        unawaited(_player?.pause() ?? Future.value());
+      } else {
+        _syncMediaSession(force: true);
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      _syncMediaSession(force: true);
+    }
+  }
+
+  void _syncMediaSession({bool force = false}) {
+    if (!_isMobilePlatform || _player == null) return;
+    final now = DateTime.now();
+    if (!force &&
+        _lastMediaSessionSyncAt != null &&
+        now.difference(_lastMediaSessionSyncAt!) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastMediaSessionSyncAt = now;
+    unawaited(
+      DeviceControl.updateMediaSession(
+        title: _displayTitle,
+        subtitle: _displaySubtitle ?? '',
+        isPlaying: _isPlaying,
+        positionMs: _position.inMilliseconds,
+        durationMs: _duration.inMilliseconds,
+        speed: _playbackSpeed,
+      ),
+    );
+  }
+
+  void _handleMediaAction(String action, int? positionMs) {
+    if (!mounted) return;
+    final player = _player;
+    switch (action) {
+      case 'play':
+        unawaited(player?.play() ?? Future.value());
+      case 'pause':
+        unawaited(player?.pause() ?? Future.value());
+      case 'next':
+        _handleTrackStep(1);
+      case 'previous':
+        _handleTrackStep(-1);
+      case 'seekTo':
+        if (positionMs != null && player != null) {
+          unawaited(player.seek(Duration(milliseconds: positionMs)));
+        }
+      case 'stop':
+        unawaited(player?.pause() ?? Future.value());
+    }
+  }
+
+  Future<void> _tryAutoFallback(String reason) async {
+    if (!mounted) return;
+    _stallTimer?.cancel();
+    if (!_isIptv && _streams.length > 1) {
+      _triedStreamIndices.add(_currentStreamIndex);
+      final nextIdx = List<int>.generate(_streams.length, (i) => i)
+          .firstWhere((i) => !_triedStreamIndices.contains(i), orElse: () => -1);
+      if (nextIdx >= 0) {
+        final resumeAt = _position;
+        final label = _streams[nextIdx].quality ?? 'Server ${nextIdx + 1}';
+        setState(() {
+          _currentStreamIndex = nextIdx;
+          _triedStreamIndices.add(nextIdx);
+          _playbackError = null;
+          _pendingInitialSeek = false;
+        });
+        _showHud('Nguồn lỗi, đang tự chuyển sang $label...');
+        await _openCurrentMedia(resumeAt: resumeAt, stopBeforeOpen: true);
+        return;
+      }
+    }
+    if (mounted) {
+      setState(() => _playbackError = reason);
+    }
+  }
+
+  Future<void> _showSourceSwitchSheet() async {
+    if (_isIptv || widget.title.trim().isEmpty) return;
+    _osdTimer?.cancel();
+    final result = await showModalBottomSheet<SwitchedSourceResult>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => PlayerSourceSwitchSheet(
+        title: widget.title,
+        currentPluginId: _activePluginId,
+        currentEpisodeName: _currentEpisodeName,
+      ),
+    );
+    if (!mounted || result == null) {
+      _scheduleOsdHide();
+      return;
+    }
+    final resumeAt = _position;
+    setState(() {
+      _activePluginId = result.pluginId;
+      _activeItemId = result.itemId;
+      _episodes = result.episodes;
+      _currentEpisodeIndex = result.episodeIndex;
+      _currentEpisodeId = result.episodeId;
+      _currentEpisodeName = result.episodeName;
+      _streams = result.streams;
+      _currentStreamIndex = 0;
+      _triedStreamIndices
+        ..clear()
+        ..add(0);
+      _playbackError = null;
+      _selectedSubtitleIndex = -1;
+      _pendingInitialSeek = false;
+    });
+    _showHud('Đã chuyển sang ${result.pluginName}');
+    await _openCurrentMedia(resumeAt: resumeAt, stopBeforeOpen: true);
+    await _saveHistory(invalidateProvider: true);
+    _syncMediaSession(force: true);
   }
 
   Future<void> _selectQuality(int index) async {
@@ -1316,11 +1468,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   }
 
   Future<void> _showEpisodesSheet() async {
-    if (widget.episodes.isEmpty) return;
+    if (_episodes.isEmpty) return;
     _osdTimer?.cancel();
     final selectedIndex = await showPlayerEpisodesSheet(
       context,
-      episodes: widget.episodes,
+      episodes: _episodes,
       currentEpisodeIndex: _currentEpisodeIndex,
     );
     if (!mounted) return;
@@ -1522,10 +1674,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     _osdTimer?.cancel();
     _autoNextTimer?.cancel();
     _hudTimer?.cancel();
+    _stallTimer?.cancel();
     _seekDebounceTimer?.cancel();
     for (final sub in _subscriptions) {
       sub.cancel();
     }
+    WidgetsBinding.instance.removeObserver(this);
+    DeviceControl.setMediaActionHandler(null);
+    unawaited(DeviceControl.stopMediaSession());
     if (_isMobilePlatform) {
       _applyPreferredOrientations(DeviceOrientation.values);
     }
@@ -1545,7 +1701,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   Widget build(BuildContext context) {
     final canSwitchPrevNext = _isIptv
         ? widget.channels.length > 1
-        : widget.episodes.length > 1 && widget.pluginId != null;
+        : _episodes.length > 1 && _activePluginId != null;
 
     return Shortcuts(
       shortcuts: <ShortcutActivator, Intent>{
@@ -1878,7 +2034,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                       style: const TextStyle(color: Colors.white),
                     ),
                   ),
-                if (widget.episodes.length > 1)
+                if (_episodes.length > 1)
                   TextButton.icon(
                     key: const Key('embed-episodes-button'),
                     onPressed: _showEpisodesSheet,
@@ -2149,10 +2305,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     final hasNext =
         currentIdx != null &&
         currentIdx + 1 >= 0 &&
-        currentIdx + 1 < widget.episodes.length;
+        currentIdx + 1 < _episodes.length;
     if (!hasNext) return const SizedBox.shrink();
 
-    final nextEpisode = widget.episodes[currentIdx + 1];
+    final nextEpisode = _episodes[currentIdx + 1];
     final seconds = _autoNextCountdown ?? _autoNextSeconds;
 
     return Positioned(
@@ -2276,6 +2432,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     onPressed: _showQualitySelector,
                     icon: const Icon(Icons.high_quality, size: 18),
                     label: const Text('Switch Quality / Server'),
+                  ),
+                if (!_isIptv && widget.title.trim().isNotEmpty)
+                  OutlinedButton.icon(
+                    key: const Key('player-error-switch-source-button'),
+                    onPressed: _showSourceSwitchSheet,
+                    icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                    label: const Text('Đổi nguồn khác'),
                   ),
                 TextButton(
                   key: const Key('player-error-dismiss-button'),
@@ -2657,7 +2820,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                                 icon: const Icon(Icons.aspect_ratio, size: 18),
                                 label: Text(_aspectPreset.label),
                               ),
-                            if (!_isIptv && widget.episodes.isNotEmpty)
+                            if (!_isIptv && _episodes.isNotEmpty)
                               OutlinedButton.icon(
                                 key: const Key('player-episodes-button'),
                                 onPressed: _showEpisodesSheet,
@@ -2671,6 +2834,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                                 label: Text(
                                   _activeStream?.quality ?? 'Quality',
                                 ),
+                              ),
+                            if (!_isIptv && widget.title.trim().isNotEmpty)
+                              OutlinedButton.icon(
+                                key: const Key('player-switch-source-button'),
+                                onPressed: _showSourceSwitchSheet,
+                                icon: const Icon(Icons.swap_horiz_rounded,
+                                    size: 18),
+                                label: const Text('Đổi nguồn'),
                               ),
                             if (!_isAudioOnly)
                               OutlinedButton.icon(

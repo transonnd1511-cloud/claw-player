@@ -18,6 +18,15 @@ class AppPreferences {
   static const String keySearchHistory = 'search_history';
   static const String keyReaderKeepScreenOn = 'reader_keep_screen_on';
   static const String keyReaderVolumeKeys = 'reader_volume_keys';
+  static const String keyPlayerBackgroundAudio = 'player_background_audio';
+  static const String keyGoogleDriveAutoSync = 'google_drive_auto_sync';
+  static const String keyGoogleDriveLastSyncAt = 'google_drive_last_sync_at';
+  static const String keyGoogleDeviceRefreshToken =
+      'google_device_refresh_token';
+  static const String keyGoogleDeviceUserEmail = 'google_device_user_email';
+  static const String keyGoogleDeviceClientId = 'google_device_client_id';
+  static const String keyGoogleDeviceClientSecret =
+      'google_device_client_secret';
 
   final Future<Directory> Function()? _customDirectoryProvider;
 
@@ -148,6 +157,35 @@ class AppPreferences {
       map[key] = value;
       await file.parent.create(recursive: true);
       await file.writeAsString(jsonEncode(map), flush: true);
+    } catch (_) {
+      // Best-effort persistence.
+    }
+  }
+
+  /// Exports a copy of all persisted settings for backup/sync.
+  Future<Map<String, dynamic>> exportSettingsMap() async {
+    final map = await _readSettingsMap();
+    map.remove(keyGoogleDeviceRefreshToken);
+    map.remove(keyGoogleDeviceClientSecret);
+    return map;
+  }
+
+  /// Imports settings from [incoming] into the settings store.
+  /// When [merge] is `true`, existing keys not present in [incoming] are kept.
+  Future<void> importSettingsMap(
+    Map<String, dynamic> incoming, {
+    bool merge = true,
+  }) async {
+    try {
+      final file = await _resolveFile(_settingsFileName);
+      if (file == null) return;
+      final base = merge ? await _readSettingsMap() : <String, dynamic>{};
+      for (final entry in incoming.entries) {
+        if (entry.key == keyGoogleDriveLastSyncAt) continue;
+        base[entry.key] = entry.value;
+      }
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode(base), flush: true);
     } catch (_) {
       // Best-effort persistence.
     }

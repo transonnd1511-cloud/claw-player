@@ -79,8 +79,41 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(true)
                     }
+                    "updateMediaSession" -> {
+                        val title = call.argument<String>("title") ?: "Claw Media"
+                        val subtitle = call.argument<String>("subtitle") ?: ""
+                        val isPlaying = call.argument<Boolean>("isPlaying") ?: false
+                        val positionMs = (call.argument<Number>("positionMs")?.toLong() ?: 0L)
+                        val durationMs = (call.argument<Number>("durationMs")?.toLong() ?: 0L)
+                        val speed = (call.argument<Number>("speed")?.toFloat() ?: 1.0f)
+                        MediaPlaybackService.startOrUpdate(
+                            this,
+                            title = title,
+                            subtitle = subtitle,
+                            isPlaying = isPlaying,
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            speed = speed
+                        )
+                        result.success(true)
+                    }
+                    "stopMediaSession" -> {
+                        MediaPlaybackService.stop(this)
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
+            }
+        }
+        MediaPlaybackService.onMediaActionListener = { action, positionMs ->
+            runOnUiThread {
+                deviceControlChannel?.invokeMethod(
+                    "onMediaAction",
+                    mapOf(
+                        "action" to action,
+                        "positionMs" to positionMs
+                    )
+                )
             }
         }
     }

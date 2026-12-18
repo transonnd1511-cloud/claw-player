@@ -14,6 +14,7 @@ class DeviceControl {
   /// Notifies listeners when Android enters or exits Picture-in-Picture mode.
   static final ValueNotifier<bool> isInPipMode = ValueNotifier<bool>(false);
 
+  static void Function(String action, int? positionMs)? _mediaActionHandler;
   static bool _initialized = false;
 
   static void ensureInitialized() {
@@ -25,8 +26,26 @@ class DeviceControl {
         if (isInPipMode.value != active) {
           isInPipMode.value = active;
         }
+      } else if (call.method == 'onMediaAction') {
+        final args = call.arguments;
+        if (args is Map) {
+          final action = (args['action'] ?? '').toString();
+          final rawPos = args['positionMs'];
+          final pos = rawPos is num ? rawPos.toInt() : null;
+          if (action.isNotEmpty) {
+            _mediaActionHandler?.call(action, pos);
+          }
+        }
       }
     });
+  }
+
+  /// Registers a handler for lock-screen / notification media actions.
+  static void setMediaActionHandler(
+    void Function(String action, int? positionMs)? handler,
+  ) {
+    ensureInitialized();
+    _mediaActionHandler = handler;
   }
 
   static bool get _isAndroidRuntime =>
@@ -90,6 +109,42 @@ class DeviceControl {
       await _channel.invokeMethod<bool>('setKeepScreenOn', {
         'enabled': enabled,
       });
+    } catch (_) {
+      // Best-effort platform call.
+    }
+  }
+
+  /// Starts or updates the Android MediaSession and lock-screen notification.
+  static Future<void> updateMediaSession({
+    required String title,
+    String subtitle = '',
+    required bool isPlaying,
+    required int positionMs,
+    required int durationMs,
+    double speed = 1.0,
+  }) async {
+    if (!_isAndroidRuntime) return;
+    ensureInitialized();
+    try {
+      await _channel.invokeMethod<bool>('updateMediaSession', {
+        'title': title,
+        'subtitle': subtitle,
+        'isPlaying': isPlaying,
+        'positionMs': positionMs,
+        'durationMs': durationMs,
+        'speed': speed,
+      });
+    } catch (_) {
+      // Best-effort platform call.
+    }
+  }
+
+  /// Stops the Android MediaSession and removes the playback notification.
+  static Future<void> stopMediaSession() async {
+    if (!_isAndroidRuntime) return;
+    ensureInitialized();
+    try {
+      await _channel.invokeMethod<bool>('stopMediaSession');
     } catch (_) {
       // Best-effort platform call.
     }

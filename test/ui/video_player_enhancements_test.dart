@@ -435,13 +435,23 @@ void main() {
   });
 
   testWidgets(
-    'playback error overlay shows Retry and Switch Quality / Server',
+    'playback error auto-fallbacks to next server and shows error overlay when all fail',
     (tester) async {
       final fakePlatform = _FakePlatformPlayer();
       await tester.pumpWidget(buildPlayer(fakePlatform));
       await tester.pump();
       await tester.pump();
 
+      // First error automatically falls back from 1080p to 720p.
+      fakePlatform.emitError('Network dropped');
+      await tester.pump();
+      await tester.pump();
+      expect(
+        fakePlatform.openedMedia.last.uri,
+        'https://cdn.example.com/720p.m3u8',
+      );
+
+      // Second error (all servers exhausted) shows the error overlay.
       fakePlatform.emitError('Network dropped');
       await tester.pump();
 
@@ -451,7 +461,7 @@ void main() {
 
       await tester.tap(find.text('Retry'));
       await tester.pump();
-      expect(fakePlatform.openedMedia, hasLength(2));
+      expect(fakePlatform.openedMedia, hasLength(3));
 
       fakePlatform.emitError('Stream failed again');
       await tester.pump();
@@ -460,12 +470,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Select Quality / Server'), findsOneWidget);
-      await tester.tap(find.widgetWithText(SimpleDialogOption, '720p'));
+      await tester.tap(find.widgetWithText(SimpleDialogOption, '1080p'));
       await tester.pumpAndSettle();
 
       expect(
         fakePlatform.openedMedia.last.uri,
-        'https://cdn.example.com/720p.m3u8',
+        'https://cdn.example.com/1080p.m3u8',
       );
 
       // Popup can be dismissed with the close button or Dismiss action.
