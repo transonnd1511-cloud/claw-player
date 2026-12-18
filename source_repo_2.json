@@ -82,6 +82,21 @@
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
         "referer": "https://vlxx.net/"
       }
+    },
+    {
+      "id": "viet69",
+      "name": "Viet69",
+      "type": "movie",
+      "version": "1.0.0",
+      "isExtended": true,
+      "iconUrl": "https://viet69.limo/favicon.ico",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/viet69_plugin.js",
+      "config": {
+        "baseUrl": "https://viet69.limo",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+        "referer": "https://viet69.limo/"
+      }
     }
   ]
 }
