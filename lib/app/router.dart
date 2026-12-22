@@ -12,6 +12,7 @@ import 'package:claw_media/features/reader/novel_reader_screen.dart';
 import 'package:claw_media/features/repositories/repositories_screen.dart';
 import 'package:claw_media/features/search/search_screen.dart';
 import 'package:claw_media/features/settings/settings_screen.dart';
+import 'package:claw_media/features/short/short_feed_screen.dart';
 import 'package:claw_media/features/sports/sports_detail_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
@@ -108,6 +109,22 @@ GoRouter createAppRouter({String initialLocation = '/home'}) {
           return _buildFadeSlidePage(
             state: state,
             child: PlaygroundScreen(initialPluginId: pluginId),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/short/:pluginId',
+        pageBuilder: (context, state) {
+          final pluginId = Uri.decodeComponent(
+            state.pathParameters['pluginId'] ?? '',
+          );
+          final extra = state.extra;
+          return _buildFadeSlidePage(
+            state: state,
+            child: ShortFeedScreen(
+              pluginId: pluginId,
+              args: extra is ShortFeedArgs ? extra : null,
+            ),
           );
         },
       ),

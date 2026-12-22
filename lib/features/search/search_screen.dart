@@ -237,6 +237,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     switch (hit.plugin.type) {
       case 'movie':
       case 'bilingual':
+      case 'short':
         router.push('/movie/${hit.plugin.pluginId}/$encodedId');
         break;
       case 'sports':

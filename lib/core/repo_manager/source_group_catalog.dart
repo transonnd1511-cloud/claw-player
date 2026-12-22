@@ -28,6 +28,7 @@ class SourceGroupCatalog {
     'iptv': 'IPTV',
     'bilingual': 'Song ngữ',
     'sports': 'Thể thao',
+    'short': 'Shorts',
   };
 
   factory SourceGroupCatalog.fromRepositories(List<Repository> repositories) {

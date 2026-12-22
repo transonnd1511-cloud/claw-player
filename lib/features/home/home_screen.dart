@@ -7,6 +7,8 @@ import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/home/home_sections_view.dart';
 import 'package:claw_media/features/home/source_picker_sheet.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
+import 'package:claw_media/features/short/short_feed_screen.dart';
+import 'package:claw_media/features/short/short_feed_view.dart';
 import 'package:claw_media/features/sports/sports_matches_view.dart';
 import 'package:claw_media/shared/adaptive_ui/adaptive_scaffold.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
@@ -153,7 +155,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
     try {
       final repo = ref.read(pluginRepositoryProvider);
-      if (plugin.type == PluginType.iptv.name) {
+      if (plugin.type == PluginType.short.name) {
+        if (!mounted || _loadedPluginId != plugin.pluginId) return;
+        setState(() {
+          _sections = const [];
+          _categories = const [];
+          _selectedCategoryId = null;
+          _isLoading = false;
+        });
+      } else if (plugin.type == PluginType.iptv.name) {
         final channels = await repo.getChannels(plugin.pluginId);
         if (!mounted || _loadedPluginId != plugin.pluginId) return;
         setState(() {
@@ -472,6 +482,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         !isSwitchingPlugin &&
         activePlugin.type != PluginType.iptv.name &&
         activePlugin.type != PluginType.sports.name &&
+        activePlugin.type != PluginType.short.name &&
         (_sections.isNotEmpty || _categories.isNotEmpty);
 
     final hasMoreCategories = _categories.length > 7;
@@ -565,6 +576,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               )
             : const Text('Claw Media'),
         actions: [
+          if (activePlugin != null &&
+              activePlugin.type == PluginType.movie.name &&
+              (catalog.isExtendedPlugin(activePlugin) ||
+                  catalog.isExtendedPluginId(activePlugin.pluginId)))
+            IconButton(
+              key: const Key('open-short-feed-button'),
+              tooltip: 'Xem kiểu TikTok',
+              onPressed: () {
+                final encodedPluginId = Uri.encodeComponent(
+                  activePlugin.pluginId,
+                );
+                GoRouter.maybeOf(context)?.push(
+                  '/short/$encodedPluginId',
+                  extra: ShortFeedArgs(
+                    pluginName: activePlugin.name,
+                    initialItems: _items,
+                    initialCategories: _categories,
+                    initialCategoryId: _selectedCategoryId == _exploreCategoryId
+                        ? null
+                        : _selectedCategoryId,
+                    initialPage: _currentPage,
+                    initialHasNext: _hasNext,
+                  ),
+                );
+              },
+              icon: const Icon(Icons.smart_display_outlined),
+            ),
           if (showHomeVersionBadge)
             Padding(
               padding: const EdgeInsets.only(right: 4),
@@ -671,6 +709,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       onOpenPlayground: () => _navigate(
                         '/playground?pluginId=${Uri.encodeComponent(plugin.pluginId)}',
                       ),
+                    ),
+                  );
+                } else if (plugin.type == PluginType.short.name) {
+                  content = KeyedSubtree(
+                    key: ValueKey('home-short-${plugin.pluginId}'),
+                    child: ShortFeedView(
+                      pluginId: plugin.pluginId,
+                      pluginName: plugin.name,
                     ),
                   );
                 } else if (plugin.type == PluginType.iptv.name) {

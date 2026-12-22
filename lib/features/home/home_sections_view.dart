@@ -12,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 String buildMediaDetailRoute(String pluginId, String itemId, String type) {
   final encodedId = Uri.encodeComponent(itemId);
   return switch (type) {
-    'movie' || 'bilingual' => '/movie/$pluginId/$encodedId',
+    'movie' || 'bilingual' || 'short' => '/movie/$pluginId/$encodedId',
     'sports' => '/sports/$pluginId/$encodedId',
     'iptv' => '/iptv/$pluginId',
     'novel' => '/reader/$pluginId/$encodedId?mediaType=novel',
@@ -24,6 +24,7 @@ String buildMediaDetailRoute(String pluginId, String itemId, String type) {
 IconData mediaFallbackIconForType(String type) {
   return switch (type) {
     'movie' => Icons.movie_outlined,
+    'short' => Icons.smart_display_outlined,
     'bilingual' => Icons.translate,
     'sports' => Icons.sports_soccer,
     'novel' => Icons.auto_stories_outlined,
