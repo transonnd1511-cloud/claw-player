@@ -19,6 +19,7 @@ class AppPreferences {
   static const String keyReaderKeepScreenOn = 'reader_keep_screen_on';
   static const String keyReaderVolumeKeys = 'reader_volume_keys';
   static const String keyPlayerBackgroundAudio = 'player_background_audio';
+  static const String keyAppMute = 'app_mute';
 
   final Future<Directory> Function()? _customDirectoryProvider;
 

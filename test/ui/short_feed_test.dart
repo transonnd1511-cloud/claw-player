@@ -8,6 +8,7 @@ import 'package:claw_media/features/short/short_feed_view.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -186,6 +187,16 @@ void main() {
       platformPlayer.openedMedia.last.uri,
       'https://cdn.example.com/video/102/clip-2.mp4',
     );
+
+    // Tap prev button to return to first video
+    await tester.tap(find.byKey(const Key('short-feed-prev-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Clip ngắn 1'), findsOneWidget);
+
+    // Press ArrowDown key to advance to second video
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.text('Clip ngắn 2'), findsOneWidget);
   });
 
   testWidgets(

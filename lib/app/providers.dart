@@ -296,6 +296,15 @@ final debugModeProvider =
   );
 });
 
+/// Controls app-wide default mute state for video playback.
+final appMuteProvider =
+    StateNotifierProvider<PersistedBoolNotifier, bool>((ref) {
+  return PersistedBoolNotifier(
+    prefs: ref.watch(appPreferencesProvider),
+    key: AppPreferences.keyAppMute,
+  );
+});
+
 /// Persisted string setting backed by [AppPreferences].
 class PersistedStringNotifier extends StateNotifier<String> {
   PersistedStringNotifier({

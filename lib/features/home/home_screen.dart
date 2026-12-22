@@ -468,6 +468,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ref.watch(enabledPluginsProvider(null)).valueOrNull ??
             const <PluginsCacheData>[];
     final updateAsync = ref.watch(appUpdateCheckProvider);
+    final isAppMuted = ref.watch(appMuteProvider);
     final historyAsync = ref.watch(historyListProvider);
     final catalog = ref.watch(sourceGroupCatalogProvider);
     final activePlugin = activePluginAsync.valueOrNull;
@@ -638,6 +639,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (isAppMuted)
+            _MutedWarningBanner(
+              onUnmute: () =>
+                  ref.read(appMuteProvider.notifier).setEnabled(false),
+            ),
           if (!_updateBannerDismissed)
             updateAsync.maybeWhen(
               data: (update) => update == null
@@ -1261,6 +1267,68 @@ class _PluginErrorState extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MutedWarningBanner extends StatelessWidget {
+  const _MutedWarningBanner({required this.onUnmute});
+
+  final VoidCallback onUnmute;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      key: const Key('home-muted-warning'),
+      padding: EdgeInsets.fromLTRB(
+        DeviceLayout.horizontalPadding(context),
+        6,
+        DeviceLayout.horizontalPadding(context),
+        2,
+      ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: colorScheme.tertiaryContainer.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: colorScheme.tertiary.withValues(alpha: 0.25),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.volume_off_outlined,
+              size: 16,
+              color: colorScheme.onTertiaryContainer,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Âm thanh ứng dụng đang tắt',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onTertiaryContainer,
+                      fontWeight: FontWeight.w500,
+                    ),
+              ),
+            ),
+            TextButton(
+              key: const Key('home-unmute-button'),
+              onPressed: onUnmute,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('Bật lại'),
+            ),
+          ],
         ),
       ),
     );

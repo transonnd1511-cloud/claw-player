@@ -459,6 +459,61 @@ void main() {
   );
 
   testWidgets(
+    'entering 7890 resolves to extended sources branch source_repo_2.json URL',
+    (tester) async {
+      const extendedUrl =
+          'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo_2.json';
+
+      adapter.handler = (options) async {
+        switch (options.uri.toString()) {
+          case extendedUrl:
+            return _jsonResponse({
+              'schemaVersion': 1,
+              'repoId': 'claw-extended-sources',
+              'repoName': 'Claw Extended Sources',
+              'isExtended': true,
+              'plugins': [
+                {
+                  'id': 'xnhau_tiktok',
+                  'name': 'xNhau TikTok',
+                  'type': 'short',
+                  'version': '1.0.0',
+                  'isExtended': true,
+                  'entryUrl': 'https://example.com/xnhau_tiktok.js',
+                },
+              ],
+            });
+          case 'https://example.com/xnhau_tiktok.js':
+            return _textResponse('module.exports = {};');
+          default:
+            throw StateError('Unexpected URL: ${options.uri}');
+        }
+      };
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            dioProvider.overrideWithValue(dio),
+          ],
+          child: const MaterialApp(home: RepositoriesScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Repositories'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, '7890');
+      await tester.tap(find.text('Add Repo URL'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Claw Extended Sources'), findsOneWidget);
+      expect(find.text(extendedUrl), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'toggles individual plugin source switch on/off and updates Active Sources',
     (tester) async {
       adapter.handler = (options) async {

@@ -5,6 +5,7 @@ import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/shared/adaptive_ui/media_poster_image.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -92,6 +93,7 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _pluginRepo = ref.read(pluginRepositoryProvider);
+    _isMuted = ref.read(appMuteProvider);
     _categories = widget.initialCategories;
     _selectedCategoryId = widget.initialCategoryId;
     _items = List<MediaItem>.from(widget.initialItems);
@@ -454,6 +456,16 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
     });
   }
 
+  Future<void> _goToPrevious() async {
+    if (!mounted || !_pageController.hasClients) return;
+    if (_currentIndex > 0) {
+      await _pageController.previousPage(
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
   Future<void> _advanceToNext() async {
     if (!mounted || !_pageController.hasClients) return;
     if (_currentIndex + 1 < _items.length) {
@@ -470,6 +482,53 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
         );
       }
     }
+  }
+
+  void _seekRelative(Duration offset) {
+    final player = _player;
+    if (player == null || _duration <= Duration.zero) return;
+    final rawTarget = _position + offset;
+    final target = rawTarget < Duration.zero
+        ? Duration.zero
+        : (rawTarget > _duration ? _duration : rawTarget);
+    setState(() => _position = target);
+    unawaited(player.seek(target));
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.pageDown) {
+      unawaited(_advanceToNext());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.pageUp) {
+      unawaited(_goToPrevious());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.select) {
+      _togglePlayPause();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _seekRelative(const Duration(seconds: -5));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _seekRelative(const Duration(seconds: 5));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyM) {
+      _toggleMute();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   void _togglePlayPause() {
@@ -670,9 +729,13 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
       );
     }
 
-    return ColoredBox(
-      color: Colors.black,
-      child: Stack(
+    return Focus(
+      key: const Key('short-feed-focus'),
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: ColoredBox(
+        color: Colors.black,
+        child: Stack(
         fit: StackFit.expand,
         children: [
           PageView.builder(
@@ -753,6 +816,7 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -883,6 +947,22 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _ActionRailButton(
+                    key: const Key('short-feed-prev-button'),
+                    icon: Icons.keyboard_arrow_up,
+                    label: 'Trước',
+                    enabled: _currentIndex > 0,
+                    onTap: () => unawaited(_goToPrevious()),
+                  ),
+                  const SizedBox(height: 10),
+                  _ActionRailButton(
+                    key: const Key('short-feed-next-button'),
+                    icon: Icons.keyboard_arrow_down,
+                    label: _isLoadingMore ? 'Đang tải' : 'Tiếp',
+                    enabled: _currentIndex + 1 < _items.length || _hasNext,
+                    onTap: () => unawaited(_advanceToNext()),
+                  ),
+                  const SizedBox(height: 14),
+                  _ActionRailButton(
                     icon: _isMuted ? Icons.volume_off : Icons.volume_up,
                     label: _isMuted ? 'Tắt tiếng' : 'Âm thanh',
                     onTap: _toggleMute,
@@ -1006,41 +1086,52 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
 
 class _ActionRailButton extends StatelessWidget {
   const _ActionRailButton({
+    super.key,
     required this.icon,
     required this.label,
     required this.onTap,
+    this.enabled = true,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: const BoxDecoration(
-              color: Colors.black45,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: Colors.white, size: 24),
+    final fg = enabled ? Colors.white : Colors.white38;
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.65,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          borderRadius: BorderRadius.circular(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: const BoxDecoration(
+                  color: Colors.black45,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: fg, size: 24),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  shadows: const [Shadow(color: Colors.black, blurRadius: 4)],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              shadows: [Shadow(color: Colors.black, blurRadius: 4)],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

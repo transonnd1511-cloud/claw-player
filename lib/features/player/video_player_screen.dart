@@ -333,6 +333,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     WidgetsBinding.instance.addObserver(this);
     _db = ref.read(appDatabaseProvider);
     _pluginRepo = ref.read(pluginRepositoryProvider);
+    _isMuted = ref.read(appMuteProvider);
     _streams = List<StreamSource>.of(widget.streams);
     _episodes = List<Episode>.of(widget.episodes);
     _activePluginId = widget.pluginId;

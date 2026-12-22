@@ -152,6 +152,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final debugMode = ref.watch(debugModeProvider);
     final controlsAlignment = ref.watch(playerControlsAlignmentProvider);
     final backgroundAudio = ref.watch(playerBackgroundAudioProvider);
+    final appMute = ref.watch(appMuteProvider);
     final appVersion =
         ref.watch(appVersionProvider).valueOrNull ?? fallbackAppVersion;
     final isAndroid =
@@ -264,6 +265,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ref
                         .read(playerBackgroundAudioProvider.notifier)
                         .setEnabled(value);
+                  },
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  key: const Key('setting-app-mute'),
+                  secondary: Icon(
+                    appMute
+                        ? Icons.volume_off_outlined
+                        : Icons.volume_up_outlined,
+                  ),
+                  title: const Text('Tắt âm thanh ứng dụng'),
+                  subtitle: const Text(
+                    'Mặc định tắt tiếng khi phát video trên toàn ứng dụng.',
+                  ),
+                  value: appMute,
+                  onChanged: (value) {
+                    ref.read(appMuteProvider.notifier).setEnabled(value);
                   },
                 ),
                 const Divider(height: 1),

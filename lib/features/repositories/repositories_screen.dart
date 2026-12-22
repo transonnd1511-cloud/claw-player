@@ -23,6 +23,8 @@ class RepositoriesScreen extends ConsumerStatefulWidget {
 class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   static const String defaultSourceRepoUrl =
       'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo.json';
+  static const String extendedSourceRepoUrl =
+      'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo_2.json';
 
   final TextEditingController _urlController = TextEditingController();
   bool _isAdding = false;
@@ -52,7 +54,11 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
       return;
     }
 
-    final url = rawInput == '0000' ? defaultSourceRepoUrl : rawInput;
+    final url = switch (rawInput) {
+      '0000' => defaultSourceRepoUrl,
+      '7890' => extendedSourceRepoUrl,
+      _ => rawInput,
+    };
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
       setState(() => _errorMessage = 'Please enter a valid HTTP/HTTPS URL.');
