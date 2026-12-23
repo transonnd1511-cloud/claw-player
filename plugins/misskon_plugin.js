@@ -136,7 +136,7 @@ function parseListResponse(html, page, baseUrl) {
 
   return {
     items,
-    hasNextPage: (currentPage < totalPages || hasNextLink) && items.length > 0,
+    hasNext: (currentPage < totalPages || hasNextLink) && items.length > 0,
   };
 }
 
@@ -239,7 +239,7 @@ async function search(query, page = 1) {
   const { baseUrl } = getConfig();
   const q = String(query || '').trim();
   if (!q) {
-    return { items: [], hasNextPage: false };
+    return { items: [], hasNext: false };
   }
   const safePage = Number(page) > 0 ? Number(page) : 1;
   const url =

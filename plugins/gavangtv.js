@@ -1,13 +1,13 @@
 /**
  * GaVang TV Football Live Plugin for Claw Media
  * Primary API: https://seo.alpro-api-service.com/v1/match-list & /v2/match-streams
- * Fallback HTML: https://gavangz.pro
+ * Fallback HTML: https://gavangz.tech
  */
 
 function getConfig() {
   const cfg = (typeof Claw !== 'undefined' && Claw.config) ? Claw.config : {};
   return {
-    baseUrl: String(cfg.baseUrl || 'https://gavangz.pro').replace(/\/+$/, ''),
+    baseUrl: String(cfg.baseUrl || 'https://gavangz.tech').replace(/\/+$/, ''),
     apiBase: String(cfg.apiBase || 'https://seo.alpro-api-service.com').replace(/\/+$/, ''),
     playbackBase: String(cfg.playbackBase || 'https://playback.livetl005.com').replace(/\/+$/, ''),
     playerReferer: String(cfg.playerReferer || 'https://playyyz5.cc/'),
@@ -16,7 +16,7 @@ function getConfig() {
       cfg.userAgent ||
         'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
     ),
-    brandParam: String(cfg.brandParam || 'gavangz.pro'),
+    brandParam: String(cfg.brandParam || 'gavangz.tech'),
   };
 }
 

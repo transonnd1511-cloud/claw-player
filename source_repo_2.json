@@ -58,7 +58,7 @@
       "id": "misskon",
       "name": "MissKon",
       "type": "comic",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "isExtended": true,
       "iconUrl": "https://misskon.com/favicon.ico",
       "format": "js",
@@ -88,15 +88,15 @@
       "id": "vlxx",
       "name": "VLXX",
       "type": "movie",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "isExtended": true,
-      "iconUrl": "https://vlxx.net/favicon.ico",
+      "iconUrl": "https://vlxx.luxe/favicon.ico",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/vlxx_plugin.js",
       "config": {
-        "baseUrl": "https://vlxx.net",
+        "baseUrl": "https://vlxx.luxe",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        "referer": "https://vlxx.net/"
+        "referer": "https://vlxx.luxe/"
       }
     },
     {

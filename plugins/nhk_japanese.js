@@ -168,7 +168,7 @@ async function getHome(page = 1, categoryId = null) {
   const start = (pageNum - 1) * pageSize;
   return {
     items: filtered.slice(start, start + pageSize).map(stripInternal),
-    hasNextPage: start + pageSize < filtered.length,
+    hasNext: start + pageSize < filtered.length,
   };
 }
 
@@ -176,7 +176,7 @@ async function search(query, page = 1) {
   const pageNum = Math.max(1, Number(page) || 1);
   const pageSize = 24;
   const q = String(query || '').trim().toLowerCase();
-  if (!q) return { items: [], hasNextPage: false };
+  if (!q) return { items: [], hasNext: false };
 
   const lessons = await loadAllLessons();
   const hits = lessons.filter(
@@ -187,7 +187,7 @@ async function search(query, page = 1) {
   const start = (pageNum - 1) * pageSize;
   return {
     items: hits.slice(start, start + pageSize).map(stripInternal),
-    hasNextPage: start + pageSize < hits.length,
+    hasNext: start + pageSize < hits.length,
   };
 }
 

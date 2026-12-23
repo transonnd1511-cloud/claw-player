@@ -72,7 +72,7 @@ function parseListResponse(json, page) {
   const totalPages = Number(paginate.total_page || currentPage);
   return {
     items: items.map(mapMovieItem),
-    hasNextPage: currentPage < totalPages && items.length > 0,
+    hasNext: currentPage < totalPages && items.length > 0,
   };
 }
 
@@ -175,7 +175,7 @@ async function search(query, page = 1) {
   const { baseUrl } = getConfig();
   const q = String(query || '').trim();
   if (!q) {
-    return { items: [], hasNextPage: false };
+    return { items: [], hasNext: false };
   }
   const safePage = Number(page) > 0 ? Number(page) : 1;
   const url = `${baseUrl}/films/search?keyword=${encodeURIComponent(q)}&page=${safePage}`;

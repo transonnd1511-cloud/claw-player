@@ -5,12 +5,12 @@
 function getConfig() {
   const cfg = typeof Claw !== 'undefined' && Claw.config ? Claw.config : {};
   return {
-    baseUrl: String(cfg.baseUrl || 'https://vlxx.net').replace(/\/+$/, ''),
+    baseUrl: String(cfg.baseUrl || 'https://vlxx.luxe').replace(/\/+$/, ''),
     userAgent: String(
       cfg.userAgent ||
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
     ),
-    referer: String(cfg.referer || 'https://vlxx.net/'),
+    referer: String(cfg.referer || 'https://vlxx.luxe/'),
   };
 }
 

@@ -30,7 +30,7 @@
       "id": "nguonc-movie",
       "name": "NguồnC (Embed)",
       "type": "movie",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/nguonc.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/nguonc.js",
@@ -59,7 +59,7 @@
       "id": "truyenqq-comic",
       "name": "TruyenQQ",
       "type": "comic",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/icons/truyenqq.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/truyenqq.js",
@@ -83,16 +83,16 @@
       "name": "Gà Vàng TV (Bóng đá)",
       "type": "sports",
       "group": "sports",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/gavangtv.js",
       "config": {
-        "baseUrl": "https://gavangz.pro",
+        "baseUrl": "https://gavangz.tech",
         "apiBase": "https://seo.alpro-api-service.com",
         "playbackBase": "https://playback.livetl005.com",
         "playerReferer": "https://playyyz5.cc/",
         "playerOrigin": "https://playyyz5.cc",
-        "brandParam": "gavangz.pro"
+        "brandParam": "gavangz.tech"
       }
     },
     {
@@ -124,7 +124,7 @@
       "id": "nhk-japanese-bilingual",
       "name": "NHK Học Tiếng Nhật",
       "type": "bilingual",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "iconUrl": "https://www3.nhk.or.jp/nhkworld/common/site_images/nw_webapp_152x152.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/nhk_japanese.js",

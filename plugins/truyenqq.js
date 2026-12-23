@@ -137,8 +137,8 @@ function parseListHtml(html, baseUrl) {
     }
   }
 
-  const hasNextPage = /trang-\d+/i.test(html) && items.length > 0;
-  return { items, hasNextPage };
+  const hasNext = /trang-\d+/i.test(html) && items.length > 0;
+  return { items, hasNext };
 }
 
 function buildListUrl(categoryId, page, baseUrl) {
@@ -226,7 +226,7 @@ async function search(query, page = 1) {
   const { baseUrl, userAgent, referer } = getConfig();
   const q = String(query || '').trim();
   if (!q || Number(page) > 1) {
-    return { items: [], hasNextPage: false };
+    return { items: [], hasNext: false };
   }
 
   const res = await Claw.http.post(
@@ -277,7 +277,7 @@ async function search(query, page = 1) {
     seen[id] = true;
   }
 
-  return { items, hasNextPage: false };
+  return { items, hasNext: false };
 }
 
 async function getDetail(id) {
