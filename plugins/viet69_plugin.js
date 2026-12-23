@@ -5,12 +5,12 @@
 function getConfig() {
   const cfg = typeof Claw !== 'undefined' && Claw.config ? Claw.config : {};
   return {
-    baseUrl: String(cfg.baseUrl || 'https://viet69.limo').replace(/\/+$/, ''),
+    baseUrl: String(cfg.baseUrl || 'https://viet69.menu').replace(/\/+$/, ''),
     userAgent: String(
       cfg.userAgent ||
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
     ),
-    referer: String(cfg.referer || 'https://viet69.limo/'),
+    referer: String(cfg.referer || 'https://viet69.menu/'),
   };
 }
 
@@ -136,6 +136,7 @@ function parseListResponse(html, page, baseUrl) {
 async function getCategories() {
   return [
     { id: 'latest', name: 'Mới nhất' },
+    { id: 'bai-viet', name: 'Thành viên mới' },
     { id: 'sex-viet', name: 'Phim sex Việt mới' },
     { id: 'sinh-vien', name: 'Phim sex sinh viên' },
     { id: 'teen', name: 'Teen' },
@@ -278,51 +279,96 @@ async function extractFromCdVsEmbed(embedUrl, label, pageUrl, userAgent) {
     return [];
   }
 
-  const apiUrl = `${embedOrigin}/api/get-video?id=${encodeURIComponent(idMatch[1])}&counter=0&tried_ids=`;
-  const res = await Claw.http.get(apiUrl, {
-    Accept: 'application/json, text/plain, */*',
-    'User-Agent': userAgent,
-    Referer: embedUrl,
-  });
-  if (res.status < 200 || res.status >= 300) {
-    return [];
-  }
+  const videoId = idMatch[1];
+  const triedIds = [];
+  const directStreams = [];
+  const embedFallbacks = [];
+  const maxAttempts = 4;
 
-  const data = typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
-  if (!data) return [];
-
-  const out = [];
-  if (data.type === 1) {
-    const urls = [];
-    if (data.url) urls.push(String(data.url));
-    if (Array.isArray(data.urls)) {
-      for (const u of data.urls) {
-        if (u && !urls.includes(String(u))) urls.push(String(u));
-      }
+  for (let counter = 0; counter < maxAttempts; counter++) {
+    const apiUrl = `${embedOrigin}/api/get-video?id=${encodeURIComponent(videoId)}&counter=${counter}&tried_ids=${encodeURIComponent(triedIds.join(','))}`;
+    const res = await Claw.http.get(apiUrl, {
+      Accept: 'application/json, text/plain, */*',
+      'User-Agent': userAgent,
+      Referer: embedUrl,
+    });
+    if (res.status < 200 || res.status >= 300) {
+      break;
     }
-    for (const u of urls) {
-      out.push({
-        url: u,
-        quality: label,
-        type: u.includes('.mp4') ? 'mp4' : 'hls',
+
+    const data = typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
+    if (!data) break;
+
+    if (data.type === 1) {
+      const urls = [];
+      if (data.url) urls.push(String(data.url));
+      if (Array.isArray(data.urls)) {
+        for (const u of data.urls) {
+          if (u && !urls.includes(String(u))) urls.push(String(u));
+        }
+      }
+      for (const u of urls) {
+        directStreams.push({
+          url: u,
+          quality: label,
+          type: u.includes('.mp4') ? 'mp4' : 'hls',
+          headers: {
+            Referer: `${embedOrigin}/`,
+            'User-Agent': userAgent,
+          },
+        });
+      }
+      if (directStreams.length > 0) {
+        return directStreams;
+      }
+    } else if (data.url && embedFallbacks.length === 0) {
+      embedFallbacks.push({
+        url: String(data.url),
+        quality: `${label} (Embed)`,
+        type: 'embed',
         headers: {
           Referer: `${embedOrigin}/`,
           'User-Agent': userAgent,
         },
       });
     }
-  } else if (data.url) {
-    out.push({
-      url: String(data.url),
-      quality: `${label} (Embed)`,
-      type: 'embed',
+
+    if (data.server !== undefined && data.server !== null) {
+      const sid = String(data.server);
+      if (!triedIds.includes(sid)) {
+        triedIds.push(sid);
+      }
+    }
+    const total = Number(data.total) || 1;
+    if (counter + 1 >= total) {
+      break;
+    }
+  }
+
+  return directStreams.length > 0 ? directStreams : embedFallbacks;
+}
+
+function extractDirectVideoTags(html, baseUrl, pageUrl, userAgent) {
+  const streams = [];
+  const seen = Object.create(null);
+  const videoRegex =
+    /<(?:video|source)[^>]+(?:data-src|src)=["']([^"']+\.(?:m3u8|mp4)(?:\?[^"']*)?)["'][^>]*>/gi;
+  let vm;
+  while ((vm = videoRegex.exec(html)) !== null) {
+    const rawUrl = normalizeUrl(vm[1], baseUrl);
+    if (!rawUrl || seen[rawUrl]) continue;
+    seen[rawUrl] = true;
+    streams.push({
+      url: rawUrl,
+      quality: 'HD',
+      type: rawUrl.includes('.mp4') ? 'mp4' : 'hls',
       headers: {
-        Referer: `${embedOrigin}/`,
+        Referer: pageUrl,
         'User-Agent': userAgent,
       },
     });
   }
-  return out;
+  return streams;
 }
 
 async function getStream(episodeId) {
@@ -334,6 +380,16 @@ async function getStream(episodeId) {
   const pageUrl = `${baseUrl}/${slug}/`;
   Claw.log('info', `Viet69 getStream url=${pageUrl}`);
   const html = await fetchHtml(pageUrl, referer);
+
+  const directTagStreams = extractDirectVideoTags(
+    html,
+    baseUrl,
+    pageUrl,
+    userAgent
+  );
+  if (directTagStreams.length > 0) {
+    return { streams: directTagStreams };
+  }
 
   const candidates = [];
   const seenKeys = Object.create(null);
