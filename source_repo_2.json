@@ -40,6 +40,21 @@
       }
     },
     {
+      "id": "sayhentai_site",
+      "name": "SayHentai (Site)",
+      "type": "comic",
+      "version": "1.0.0",
+      "isExtended": true,
+      "iconUrl": "https://sayhentai.site/favicon.ico",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/sayhentai_site_plugin.js",
+      "config": {
+        "baseUrl": "https://sayhentai.site",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "referer": "https://sayhentai.site/"
+      }
+    },
+    {
       "id": "misskon",
       "name": "MissKon",
       "type": "comic",
