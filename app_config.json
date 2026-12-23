@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.17",
+    "latestVersion": "1.0.18",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Thêm tab Short Feed vuốt dọc kiểu TikTok, chế độ tắt tiếng toàn app (App-wide Mute), phím tắt Short Feed trên PC/TV và lối tắt bật nguồn mở rộng.",
+    "changelog": "Thêm cấu hình showInContinueWatching để ẩn lịch sử nguồn mở rộng khỏi mục Tiếp tục xem/đọc ở các nguồn khác, đồng thời thêm nút Tràn viền và Toàn màn hình trong Short Feed.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.17/claw-media-v1.0.17.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.17/claw-media-v1.0.17.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.18/claw-media-v1.0.18.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.18/claw-media-v1.0.18.apk"
     }
   }
 }
