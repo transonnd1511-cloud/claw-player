@@ -220,18 +220,25 @@ class _HistoryTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final historyAsync = ref.watch(historyListProvider);
+    final showExtended = ref.watch(showExtendedSourcesProvider);
+    final catalog = ref.watch(sourceGroupCatalogProvider);
 
     return historyAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) => Center(child: Text('Failed to load history: $error')),
       data: (entries) {
-        if (entries.isEmpty) {
+        final visibleEntries = showExtended
+            ? entries
+            : entries
+                .where((e) => !catalog.isExtendedPluginId(e.pluginId))
+                .toList();
+        if (visibleEntries.isEmpty) {
           return const Center(
             child: Text('No watch or reading history yet.'),
           );
         }
 
-        final filtered = entries.where((entry) {
+        final filtered = visibleEntries.where((entry) {
           if (selectedType != null && entry.type != selectedType) {
             return false;
           }
@@ -358,19 +365,26 @@ class _FavoritesTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final favoritesAsync = ref.watch(favoritesListProvider);
+    final showExtended = ref.watch(showExtendedSourcesProvider);
+    final catalog = ref.watch(sourceGroupCatalogProvider);
 
     return favoritesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) =>
           Center(child: Text('Failed to load favorites: $error')),
       data: (entries) {
-        if (entries.isEmpty) {
+        final visibleEntries = showExtended
+            ? entries
+            : entries
+                .where((e) => !catalog.isExtendedPluginId(e.pluginId))
+                .toList();
+        if (visibleEntries.isEmpty) {
           return const Center(
             child: Text('No favorites saved yet.'),
           );
         }
 
-        final filtered = entries.where((entry) {
+        final filtered = visibleEntries.where((entry) {
           if (selectedType != null && entry.type != selectedType) {
             return false;
           }

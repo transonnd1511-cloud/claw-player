@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
+import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/media_poster_image.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:flutter/foundation.dart';
@@ -74,6 +75,7 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
   bool _isPlaying = false;
   bool _isMuted = false;
   bool _autoNext = true;
+  bool _isExpandedFit = false;
   bool _isScrubbing = false;
   double? _scrubValueSeconds;
   Duration _position = Duration.zero;
@@ -642,6 +644,25 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
     GoRouter.maybeOf(context)?.push('/movie/${widget.pluginId}/$encodedId');
   }
 
+  Future<void> _openFullscreenPlayer(MediaItem item) async {
+    if (_activeStreams.isEmpty) return;
+    await _player?.pause();
+    if (!mounted) return;
+    await GoRouter.maybeOf(context)?.push(
+      '/player',
+      extra: VideoPlayerArgs(
+        title: item.title,
+        streams: _activeStreams,
+        initialIndex: _activeStreamIndex,
+        pluginId: widget.pluginId,
+        itemId: item.id,
+        posterUrl: item.posterUrl,
+        mediaType: item.type ?? 'movie',
+        initialPositionSeconds: _position.inSeconds,
+      ),
+    );
+  }
+
   String _formatDuration(Duration d) {
     final totalSeconds = d.inSeconds.clamp(0, 86400);
     final hours = totalSeconds ~/ 3600;
@@ -792,7 +813,43 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
                         onPressed: _openCategoryPicker,
                       ),
                     const Spacer(),
-                    if (_items.isNotEmpty)
+                    if (_items.isNotEmpty) ...[
+                      IconButton(
+                        key: const Key('short-feed-fit-button'),
+                        tooltip: _isExpandedFit ? 'Vừa khung' : 'Tràn viền',
+                        onPressed: () =>
+                            setState(() => _isExpandedFit = !_isExpandedFit),
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.black45,
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: Icon(
+                          _isExpandedFit
+                              ? Icons.fit_screen
+                              : Icons.aspect_ratio,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        key: const Key('short-feed-fullscreen-button'),
+                        tooltip: 'Toàn màn hình',
+                        onPressed: _activeStreams.isEmpty
+                            ? null
+                            : () => unawaited(
+                                  _openFullscreenPlayer(
+                                    _items[_currentIndex.clamp(
+                                      0,
+                                      _items.length - 1,
+                                    )],
+                                  ),
+                                ),
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.black45,
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.fullscreen),
+                      ),
+                      const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -810,6 +867,7 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
                           ),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
@@ -845,10 +903,10 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
               borderRadius: BorderRadius.zero,
             ),
           if (isActive && controller != null && _playbackError == null)
-            Center(
+            SizedBox.expand(
               child: mkv.Video(
                 controller: controller,
-                fit: BoxFit.contain,
+                fit: _isExpandedFit ? BoxFit.cover : BoxFit.contain,
                 controls: mkv.NoVideoControls,
               ),
             ),

@@ -59,15 +59,18 @@ class HomeSectionsView extends ConsumerWidget {
     final favoriteEntries =
         ref.watch(favoritesListProvider).valueOrNull ?? const <FavoriteEntry>[];
     final catalog = ref.watch(sourceGroupCatalogProvider);
+    final showExtended = ref.watch(showExtendedSourcesProvider);
     final isExtendedActive = catalog.isExtendedPlugin(activePlugin) ||
         catalog.isExtendedPluginId(activePlugin.pluginId);
 
-    final continueWatching = isExtendedActive
-        ? const <HistoryEntry>[]
-        : [
-            for (final entry in historyEntries)
-              if (entry.pluginId == activePlugin.pluginId) entry,
-          ];
+    final continueWatching =
+        (!catalog.showInContinueWatching(activePlugin) ||
+                (isExtendedActive && !showExtended))
+            ? const <HistoryEntry>[]
+            : [
+                for (final entry in historyEntries)
+                  if (entry.pluginId == activePlugin.pluginId) entry,
+              ];
     final favorites = [
       for (final entry in favoriteEntries)
         if (entry.pluginId == activePlugin.pluginId) entry,

@@ -663,8 +663,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   _selectedCategoryId == _exploreCategoryId))
             historyAsync.maybeWhen(
               data: (entries) {
+                final showExtended = ref.watch(showExtendedSourcesProvider);
                 final visibleEntries = entries
-                    .where((e) => !catalog.isExtendedPluginId(e.pluginId))
+                    .where(
+                      (e) =>
+                          catalog.showInContinueWatchingForPluginId(e.pluginId) &&
+                          (showExtended ||
+                              !catalog.isExtendedPluginId(e.pluginId)),
+                    )
                     .take(10)
                     .toList();
                 return visibleEntries.isEmpty

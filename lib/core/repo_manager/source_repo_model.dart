@@ -40,6 +40,7 @@ class PluginManifest {
     required this.type,
     this.group,
     this.isExtended = false,
+    this.showInContinueWatching = true,
     required this.version,
     this.iconUrl,
     this.format = PluginFormat.js,
@@ -90,6 +91,9 @@ class PluginManifest {
       isExtended: optionalBool(json, 'isExtended', prefix: prefix) ||
           optionalBool(json, 'isAdult', prefix: prefix) ||
           optionalBool(json, 'nsfw', prefix: prefix),
+      showInContinueWatching: json['showInContinueWatching'] is bool
+          ? json['showInContinueWatching'] as bool
+          : true,
       version: requireString(json, 'version', prefix: prefix),
       iconUrl: optionalString(json, 'iconUrl', prefix: prefix),
       format: format,
@@ -113,6 +117,7 @@ class PluginManifest {
   final PluginType type;
   final String? group;
   final bool isExtended;
+  final bool showInContinueWatching;
   final String version;
   final String? iconUrl;
   final PluginFormat format;
@@ -125,6 +130,8 @@ class PluginManifest {
         'type': type.name,
         if (group != null && group!.isNotEmpty) 'group': group,
         if (isExtended) 'isExtended': isExtended,
+        if (!showInContinueWatching)
+          'showInContinueWatching': showInContinueWatching,
         'version': version,
         if (iconUrl != null) 'iconUrl': iconUrl,
         'format': format.name,
@@ -141,6 +148,7 @@ class SourceRepo {
     this.author,
     this.lockVersion = false,
     this.isExtended = false,
+    this.showInContinueWatching = true,
     required this.sourceUrl,
     this.groups = const [],
     required this.plugins,
@@ -175,6 +183,9 @@ class SourceRepo {
       isExtended: optionalBool(json, 'isExtended') ||
           optionalBool(json, 'isAdult') ||
           optionalBool(json, 'nsfw'),
+      showInContinueWatching: json['showInContinueWatching'] is bool
+          ? json['showInContinueWatching'] as bool
+          : true,
       sourceUrl: resolvedSourceUrl,
       groups: groups,
       plugins: parseModelList(json, 'plugins', PluginManifest._fromJson),
@@ -187,6 +198,7 @@ class SourceRepo {
   final String? author;
   final bool lockVersion;
   final bool isExtended;
+  final bool showInContinueWatching;
   final String sourceUrl;
   final List<SourceGroup> groups;
   final List<PluginManifest> plugins;
@@ -198,6 +210,8 @@ class SourceRepo {
         if (author != null) 'author': author,
         if (lockVersion) 'lockVersion': lockVersion,
         if (isExtended) 'isExtended': isExtended,
+        if (!showInContinueWatching)
+          'showInContinueWatching': showInContinueWatching,
         if (sourceUrl.isNotEmpty) 'sourceUrl': sourceUrl,
         if (groups.isNotEmpty) 'groups': groups.map((g) => g.toJson()).toList(),
         'plugins': plugins.map((p) => p.toJson()).toList(),

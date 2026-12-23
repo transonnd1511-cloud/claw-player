@@ -40,6 +40,11 @@
       "type": "boolean",
       "description": "Optional flag marking all plugins in this repository as extended sources."
     },
+    "showInContinueWatching": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether history entries from this repository appear in the Home Continue Watching/Reading strip. Defaults to true."
+    },
     "groups": {
       "type": "array",
       "description": "Optional display group definitions for organizing sources in the UI.",
@@ -139,6 +144,11 @@
           "minLength": 1,
           "pattern": "\\S",
           "description": "Non-empty URL to the plugin entry script (.js) or IPTV playlist (.m3u/.json)."
+        },
+        "showInContinueWatching": {
+          "type": "boolean",
+          "default": true,
+          "description": "Optional override controlling whether this plugin appears in Continue Watching/Reading. Defaults to the repository value (true)."
         },
         "config": {
           "type": "object",

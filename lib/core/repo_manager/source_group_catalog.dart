@@ -12,6 +12,7 @@ class SourceGroupCatalog {
     required this._declaredGroupOrder,
     required this._pluginGroupByKey,
     required this._extendedPluginKeys,
+    required this._hiddenContinueWatchingKeys,
   });
 
   static const SourceGroupCatalog empty = SourceGroupCatalog._(
@@ -19,6 +20,7 @@ class SourceGroupCatalog {
     declaredGroupOrder: <String>[],
     pluginGroupByKey: <String, String>{},
     extendedPluginKeys: <String>{},
+    hiddenContinueWatchingKeys: <String>{},
   );
 
   static const Map<String, String> defaultTypeLabels = <String, String>{
@@ -36,6 +38,7 @@ class SourceGroupCatalog {
     final declaredGroupOrder = <String>[];
     final pluginGroupByKey = <String, String>{};
     final extendedPluginKeys = <String>{};
+    final hiddenContinueWatchingKeys = <String>{};
 
     for (final repo in repositories) {
       if (!repo.enabled) {
@@ -49,6 +52,10 @@ class SourceGroupCatalog {
         final repoExtended = decoded['isExtended'] == true ||
             decoded['isAdult'] == true ||
             decoded['nsfw'] == true;
+        final repoShowInContinueWatching =
+            decoded['showInContinueWatching'] is bool
+                ? decoded['showInContinueWatching'] as bool
+                : true;
         final rawGroups = decoded['groups'];
         if (rawGroups is List) {
           for (final g in rawGroups) {
@@ -83,6 +90,13 @@ class SourceGroupCatalog {
             if (pluginExtended) {
               extendedPluginKeys.add(key);
             }
+            final pluginShowInContinueWatching =
+                p['showInContinueWatching'] is bool
+                    ? p['showInContinueWatching'] as bool
+                    : repoShowInContinueWatching;
+            if (!pluginShowInContinueWatching) {
+              hiddenContinueWatchingKeys.add(key);
+            }
           }
         }
       } catch (_) {
@@ -95,6 +109,7 @@ class SourceGroupCatalog {
       declaredGroupOrder: List.unmodifiable(declaredGroupOrder),
       pluginGroupByKey: Map.unmodifiable(pluginGroupByKey),
       extendedPluginKeys: Set.unmodifiable(extendedPluginKeys),
+      hiddenContinueWatchingKeys: Set.unmodifiable(hiddenContinueWatchingKeys),
     );
   }
 
@@ -102,6 +117,7 @@ class SourceGroupCatalog {
   final List<String> _declaredGroupOrder;
   final Map<String, String> _pluginGroupByKey;
   final Set<String> _extendedPluginKeys;
+  final Set<String> _hiddenContinueWatchingKeys;
 
   static String _pluginKey(String repoUrl, String pluginId) =>
       '$repoUrl\n$pluginId';
@@ -117,6 +133,22 @@ class SourceGroupCatalog {
   bool isExtendedPluginId(String pluginId) {
     final suffix = '\n$pluginId';
     return _extendedPluginKeys.any((key) => key.endsWith(suffix));
+  }
+
+  /// Whether [plugin] should appear in the Home Continue Watching/Reading strip.
+  /// Defaults to `true` unless `showInContinueWatching: false` is set in the
+  /// repository or plugin manifest.
+  bool showInContinueWatching(PluginsCacheData plugin) {
+    return !_hiddenContinueWatchingKeys.contains(
+      _pluginKey(plugin.repoUrl, plugin.pluginId),
+    );
+  }
+
+  /// Whether history entries for [pluginId] should appear in the Home Continue
+  /// Watching/Reading strip.
+  bool showInContinueWatchingForPluginId(String pluginId) {
+    final suffix = '\n$pluginId';
+    return !_hiddenContinueWatchingKeys.any((key) => key.endsWith(suffix));
   }
 
   /// Effective group ID for [plugin], falling back to `plugin.type`.
