@@ -55,6 +55,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   List<MediaCategory> _categories = const [];
   String? _selectedCategoryId;
   bool _updateBannerDismissed = false;
+  bool _continueWatchingDismissed = false;
 
   @override
   void initState() {
@@ -655,7 +656,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ),
               orElse: () => const SizedBox.shrink(),
             ),
-          if (activePlugin != null &&
+          if (!_continueWatchingDismissed &&
+              activePlugin != null &&
               !_isLoading &&
               !isSwitchingPlugin &&
               _error == null &&
@@ -691,6 +693,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         }
                       },
                       onViewAll: () => _navigate('/library'),
+                      onDismiss: () => setState(
+                        () => _continueWatchingDismissed = true,
+                      ),
                     );
               },
               orElse: () => const SizedBox.shrink(),
@@ -1514,11 +1519,13 @@ class _ContinueWatchingStrip extends StatelessWidget {
     required this.entries,
     required this.onOpenEntry,
     required this.onViewAll,
+    required this.onDismiss,
   });
 
   final List<HistoryEntry> entries;
   final ValueChanged<HistoryEntry> onOpenEntry;
   final VoidCallback onViewAll;
+  final VoidCallback onDismiss;
 
   String _subtitleFor(HistoryEntry entry) {
     final ep = entry.lastEpisodeOrChapterName?.trim();
@@ -1578,6 +1585,22 @@ class _ContinueWatchingStrip extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
                 child: const Text('Lịch sử'),
+              ),
+              IconButton(
+                key: const Key('home-continue-watching-dismiss'),
+                tooltip: 'Ẩn',
+                onPressed: onDismiss,
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(
+                  minWidth: 32,
+                  minHeight: 32,
+                ),
+                icon: Icon(
+                  Icons.close,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),

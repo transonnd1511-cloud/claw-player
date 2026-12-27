@@ -72,6 +72,7 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
   _FakePlatformPlayer() : super(configuration: const mk.PlayerConfiguration());
 
   final List<mk.Media> openedMedia = [];
+  final List<double> rates = [];
 
   @override
   Future<void> open(mk.Playable playable, {bool play = true}) async {
@@ -116,6 +117,13 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
     state = state.copyWith(position: duration);
     positionController.add(duration);
   }
+
+  @override
+  Future<void> setRate(double rate) async {
+    rates.add(rate);
+    state = state.copyWith(rate: rate);
+    rateController.add(rate);
+  }
 }
 
 void main() {
@@ -140,14 +148,18 @@ void main() {
     expect(repo.plugins.single.isExtended, isTrue);
   });
 
-  testWidgets('ShortFeedView loads feed, plays first video, and swipes to next',
+  testWidgets(
+      'ShortFeedView supports swipe, hidden arrow keys, favorite toggle, and 2x long-press',
       (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
     final repo = _FakeShortPluginRepository();
     final platformPlayer = _FakePlatformPlayer();
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appDatabaseProvider.overrideWithValue(db),
           pluginRepositoryProvider.overrideWithValue(repo),
         ],
         child: MaterialApp(
@@ -188,15 +200,41 @@ void main() {
       'https://cdn.example.com/video/102/clip-2.mp4',
     );
 
-    // Tap prev button to return to first video
-    await tester.tap(find.byKey(const Key('short-feed-prev-button')));
+    // Visible up/down buttons are removed; hidden keyboard arrows still work.
+    expect(find.byKey(const Key('short-feed-prev-button')), findsNothing);
+    expect(find.byKey(const Key('short-feed-next-button')), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
     expect(find.text('Clip ngắn 1'), findsOneWidget);
 
-    // Press ArrowDown key to advance to second video
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
     expect(find.text('Clip ngắn 2'), findsOneWidget);
+
+    // Favorite toggle
+    final favButton = find.byKey(const Key('short-feed-favorite-button'));
+    expect(favButton, findsOneWidget);
+    expect(find.text('Yêu thích'), findsOneWidget);
+    await tester.tap(favButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Đã thích'), findsOneWidget);
+    expect(await db.isFavorite('xnhau-short', 'video/102/clip-2'), isTrue);
+
+    await tester.tap(favButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Yêu thích'), findsOneWidget);
+    expect(await db.isFavorite('xnhau-short', 'video/102/clip-2'), isFalse);
+
+    // Long-press 2.0x speed boost
+    final gesture = await tester.startGesture(const Offset(160, 300));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byKey(const Key('short-feed-speed-boost-pill')), findsOneWidget);
+    expect(platformPlayer.rates.last, 2.0);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('short-feed-speed-boost-pill')), findsNothing);
+    expect(platformPlayer.rates.last, 1.0);
   });
 
   testWidgets(

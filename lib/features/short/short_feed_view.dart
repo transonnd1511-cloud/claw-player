@@ -76,6 +76,7 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
   bool _isMuted = false;
   bool _autoNext = true;
   bool _isExpandedFit = false;
+  bool _isSpeedBoostActive = false;
   bool _isScrubbing = false;
   double? _scrubValueSeconds;
   Duration _position = Duration.zero;
@@ -376,15 +377,21 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
     final token = ++_playRequestToken;
     final item = _items[index];
 
+    final wasBoosted = _isSpeedBoostActive;
     setState(() {
       _currentIndex = index;
       _isResolvingStream = true;
       _playbackError = null;
+      _isSpeedBoostActive = false;
       _position = Duration.zero;
       _duration = Duration.zero;
       _activeStreams = const [];
       _activeStreamIndex = 0;
     });
+
+    if (wasBoosted) {
+      unawaited(_player?.setRate(1.0));
+    }
 
     try {
       await _player?.stop();
@@ -554,6 +561,41 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
     final nextMuted = !_isMuted;
     setState(() => _isMuted = nextMuted);
     unawaited(_player?.setVolume(nextMuted ? 0 : 100));
+  }
+
+  void _startSpeedBoost() {
+    if (_isSpeedBoostActive) return;
+    setState(() => _isSpeedBoostActive = true);
+    unawaited(_player?.setRate(2.0));
+  }
+
+  void _endSpeedBoost() {
+    if (!_isSpeedBoostActive) return;
+    setState(() => _isSpeedBoostActive = false);
+    unawaited(_player?.setRate(1.0));
+  }
+
+  Future<void> _toggleFavorite(MediaItem item) async {
+    final db = ref.read(appDatabaseProvider);
+    final added = await db.toggleFavorite(
+      pluginId: widget.pluginId,
+      itemId: item.id,
+      type: item.type ?? 'short',
+      title: item.title,
+      posterUrl: item.posterUrl,
+    );
+    ref.invalidate(favoritesListProvider);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 1),
+          content: Text(
+            added ? 'Đã thêm vào Yêu thích' : 'Đã xóa khỏi Yêu thích',
+          ),
+        ),
+      );
   }
 
   Future<void> _openCategoryPicker() async {
@@ -881,6 +923,10 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
 
   Widget _buildFeedPage(MediaItem item, {required bool isActive}) {
     final controller = _videoController;
+    final favorites = ref.watch(favoritesListProvider).valueOrNull ?? const [];
+    final isFavorited = favorites.any(
+      (entry) => entry.pluginId == widget.pluginId && entry.itemId == item.id,
+    );
     final durationSeconds = _duration.inSeconds.toDouble();
     final currentSeconds = _isScrubbing
         ? (_scrubValueSeconds ?? _position.inSeconds.toDouble())
@@ -892,6 +938,9 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: isActive ? _togglePlayPause : null,
+      onLongPressStart: isActive ? (_) => _startSpeedBoost() : null,
+      onLongPressEnd: isActive ? (_) => _endSpeedBoost() : null,
+      onLongPressCancel: isActive ? _endSpeedBoost : null,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -928,6 +977,44 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
               ),
             ),
           ),
+          // 2.0x speed boost pill (long-press TikTok style)
+          if (isActive && _isSpeedBoostActive)
+            Positioned(
+              top: 64,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  key: const Key('short-feed-speed-boost-pill'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black87,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.fast_forward,
+                        color: Colors.white,
+                        size: 16,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        '2.0x',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           // Loading / Buffering indicator
           if (isActive &&
               (_isResolvingStream || _isBuffering) &&
@@ -1005,19 +1092,11 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _ActionRailButton(
-                    key: const Key('short-feed-prev-button'),
-                    icon: Icons.keyboard_arrow_up,
-                    label: 'Trước',
-                    enabled: _currentIndex > 0,
-                    onTap: () => unawaited(_goToPrevious()),
-                  ),
-                  const SizedBox(height: 10),
-                  _ActionRailButton(
-                    key: const Key('short-feed-next-button'),
-                    icon: Icons.keyboard_arrow_down,
-                    label: _isLoadingMore ? 'Đang tải' : 'Tiếp',
-                    enabled: _currentIndex + 1 < _items.length || _hasNext,
-                    onTap: () => unawaited(_advanceToNext()),
+                    key: const Key('short-feed-favorite-button'),
+                    icon: isFavorited ? Icons.favorite : Icons.favorite_border,
+                    iconColor: isFavorited ? Colors.redAccent : null,
+                    label: isFavorited ? 'Đã thích' : 'Yêu thích',
+                    onTap: () => unawaited(_toggleFavorite(item)),
                   ),
                   const SizedBox(height: 14),
                   _ActionRailButton(
@@ -1148,47 +1227,43 @@ class _ActionRailButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
-    this.enabled = true,
+    this.iconColor,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  final bool enabled;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
-    final fg = enabled ? Colors.white : Colors.white38;
-    return Opacity(
-      opacity: enabled ? 1.0 : 0.65,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: const BoxDecoration(
-                  color: Colors.black45,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, color: fg, size: 24),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: const BoxDecoration(
+                color: Colors.black45,
+                shape: BoxShape.circle,
               ),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                style: TextStyle(
-                  color: fg,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  shadows: const [Shadow(color: Colors.black, blurRadius: 4)],
-                ),
+              child: Icon(icon, color: iconColor ?? Colors.white, size: 24),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                shadows: [Shadow(color: Colors.black, blurRadius: 4)],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
