@@ -260,11 +260,15 @@ async function getDetail(id) {
     posterUrl,
     description,
     tags: tags.slice(0, 12),
-    episodes: [
+    servers: [
       {
-        id: slug,
-        name: 'Full',
-        url: slug,
+        name: 'Server',
+        episodes: [
+          {
+            id: slug,
+            name: 'Full',
+          },
+        ],
       },
     ],
   };

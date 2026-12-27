@@ -1,13 +1,13 @@
 // =============================================================================
-// GaVang TV (Sports / Football Live) - VAX Plugin (gavangz.pro)
+// GaVang TV (Sports / Football Live) - VAX Plugin (gavang.watch)
 // =============================================================================
 
 function getManifest() {
   return JSON.stringify({
     "id": "gavangtv_vax",
     "name": "Gà Vàng TV (Bóng đá)",
-    "version": "1.0.1",
-    "baseUrl": "https://gavangz.pro",
+    "version": "1.0.2",
+    "baseUrl": "https://gavang.watch",
     "iconUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/feat/claw-media-v1/assets/logo/claw-media-logo.png",
     "isEnabled": true,
     "type": "MOVIE",
@@ -34,11 +34,11 @@ function getFilterConfig() {
 }
 
 function getUrlList(slug, filtersJson) {
-  return "https://gavangz.pro/|data:" + encodeURIComponent(String(slug || "all"));
+  return "https://gavang.watch/|data:" + encodeURIComponent(String(slug || "all"));
 }
 
 function getUrlSearch(keyword, filtersJson) {
-  return "https://gavangz.pro/|data:" + encodeURIComponent("search:" + String(keyword || ""));
+  return "https://gavang.watch/|data:" + encodeURIComponent("search:" + String(keyword || ""));
 }
 
 function getUrlDetail(slug) {
@@ -46,7 +46,7 @@ function getUrlDetail(slug) {
   if (!s) return "";
   if (s.indexOf("embed::") === 0) {
     var u = s.slice(7);
-    return JSON.stringify({ url: u, isEmbed: false, playerType: "embed", headers: { "Referer": "https://gavangz.pro/" } });
+    return JSON.stringify({ url: u, isEmbed: false, playerType: "embed", headers: { "Referer": "https://gavang.watch/" } });
   }
   if (s.indexOf("stream::") === 0) {
     var parts = s.split("::");
@@ -60,7 +60,7 @@ function getUrlDetail(slug) {
     }
   }
   if (s.indexOf("http") === 0) return s;
-  return "https://gavangz.pro/" + s.replace(/^\/+/, "") + "/";
+  return "https://gavang.watch/" + s.replace(/^\/+/, "") + "/";
 }
 
 function getUrlCategories() { return ""; }
@@ -147,7 +147,7 @@ function parseDetailResponse(html, apiUrl) {
     isEmbed: false,
     playerType: "embed",
     url: matchUrl,
-    headers: { "Referer": "https://gavangz.pro/" }
+    headers: { "Referer": "https://gavang.watch/" }
   });
 }
 

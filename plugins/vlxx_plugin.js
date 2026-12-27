@@ -89,11 +89,23 @@ function parseListResponse(html, page, baseUrl) {
   const items = [];
   const seen = Object.create(null);
 
-  const itemRegex =
-    /<div[^>]+class=["'][^"']*\bvideo-item\b[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*<\/div>/gi;
+  const cardRegex =
+    /<div[^>]+class=["'][^"']*\b(?:vcard|video-item)\b[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*(?:<\/div>|<div[^>]+class=["'][^"']*\bvcard-stats\b)/gi;
+  const blocks = [];
   let match;
-  while ((match = itemRegex.exec(html)) !== null) {
-    const block = match[1];
+  while ((match = cardRegex.exec(html)) !== null) {
+    blocks.push(match[1]);
+  }
+
+  // Fallback: split by vcard container if regex boundaries miss last card
+  if (blocks.length === 0 && /\bvcard\b/i.test(html)) {
+    const parts = html.split(/<div[^>]+class=["'][^"']*\bvcard\b[^"']*["'][^>]*>/i);
+    for (let i = 1; i < parts.length; i++) {
+      blocks.push(parts[i].slice(0, 2000));
+    }
+  }
+
+  for (const block of blocks) {
     const linkMatch = block.match(
       /<a[^>]+href=["']([^"']*\/video\/[^"'?#]+)["'][^>]*>/i
     );
@@ -118,16 +130,20 @@ function parseListResponse(html, page, baseUrl) {
       if (altMatch) altTitle = cleanText(altMatch[1]);
     }
 
-    const nameMatch = block.match(
-      /<div[^>]+class=["'][^"']*\bvideo-name\b[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i
-    );
+    const nameMatch =
+      block.match(
+        /<p[^>]+class=["'][^"']*\bvcard-name\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i
+      ) ||
+      block.match(
+        /<div[^>]+class=["'][^"']*\bvideo-name\b[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i
+      );
     const titleAttrMatch = linkMatch[0].match(/\btitle=["']([^"']+)["']/i);
     const title = nameMatch
       ? cleanText(nameMatch[1])
       : altTitle || (titleAttrMatch ? cleanText(titleAttrMatch[1]) : slug);
 
     const ribbonMatch = block.match(
-      /<div[^>]+class=["'][^"']*\bribbon\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i
+      /<(?:div|span)[^>]+class=["'][^"']*\b(?:vcard-badge|ribbon)\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:div|span)>/i
     );
     const badge = ribbonMatch ? cleanText(ribbonMatch[1]) : null;
 
