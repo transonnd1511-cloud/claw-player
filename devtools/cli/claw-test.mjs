@@ -715,6 +715,7 @@ export function createClawBridge({
       });
       return {
         status: response.status,
+        url: response.url || targetUrl,
         headers: flatHeaders,
         body: bodyText,
       };
