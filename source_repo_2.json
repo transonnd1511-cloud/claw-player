@@ -158,6 +158,51 @@
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "referer": "https://xnhauvn.com/"
       }
+    },
+    {
+      "id": "heovl",
+      "name": "HeoVL",
+      "type": "movie",
+      "version": "1.0.0",
+      "isExtended": true,
+      "iconUrl": "https://heovl.im/resize/50/2024/05/09/3aecc32e86cf3a79a98ed9f567354ab1fdd5d5355ddefdbb24855553b519a396.png",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/heovl_plugin.js",
+      "config": {
+        "baseUrl": "https://heovl.im",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "referer": "https://heovl.im/"
+      }
+    },
+    {
+      "id": "heovl_tiktok",
+      "name": "HeoVL TikTok",
+      "type": "short",
+      "version": "1.0.0",
+      "isExtended": true,
+      "iconUrl": "https://heovl.im/resize/50/2024/05/09/3aecc32e86cf3a79a98ed9f567354ab1fdd5d5355ddefdbb24855553b519a396.png",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/heovl_tiktok.js",
+      "config": {
+        "baseUrl": "https://heovl.im",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "referer": "https://heovl.im/"
+      }
+    },
+    {
+      "id": "topgai",
+      "name": "TopGai",
+      "type": "movie",
+      "version": "1.0.0",
+      "isExtended": true,
+      "iconUrl": "https://topgai.net/resize/50/2025/03/26/8b8b0b0f3bc281efc90860c5799f1d93ccaf869ab724805d58306a4e0f1f6a55.png",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/topgai_plugin.js",
+      "config": {
+        "baseUrl": "https://topgai.net",
+        "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "referer": "https://topgai.net/"
+      }
     }
   ]
 }
