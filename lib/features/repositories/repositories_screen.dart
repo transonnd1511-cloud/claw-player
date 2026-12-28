@@ -111,6 +111,12 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                         return CheckboxListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
+                          secondary: PluginLogoAvatar(
+                            iconUrl: plugin.iconUrl,
+                            type: plugin.type.name,
+                            size: 28,
+                            borderRadius: 6,
+                          ),
                           value: checked,
                           title: Text(
                             plugin.name,
