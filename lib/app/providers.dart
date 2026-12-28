@@ -500,6 +500,11 @@ final appVersionProvider = FutureProvider<String>((ref) async {
   return currentVersion;
 });
 
+/// Returns the ordered list of Android ABIs supported by the current device.
+final deviceSupportedAbisProvider = FutureProvider<List<String>>((ref) async {
+  return ref.watch(appUpdaterProvider).getSupportedAbis();
+});
+
 /// Checks remote app configuration on startup and returns [AppUpdateInfo] if a
 /// strictly newer semantic version is available. Also cleans up any already-
 /// installed cached APK installers on startup.

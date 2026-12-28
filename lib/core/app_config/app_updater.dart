@@ -49,6 +49,25 @@ class AppUpdater {
     r'^claw-media-v([0-9A-Za-z._-]+)\.apk(\.part)?$',
   );
 
+  /// Returns the device's supported Android ABIs in preference order
+  /// (e.g. `['arm64-v8a', 'armeabi-v7a']`), or an empty list on non-Android
+  /// platforms or when unavailable.
+  Future<List<String>> getSupportedAbis() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return const <String>[];
+    }
+    try {
+      final result = await _channel.invokeListMethod<String>('getSupportedAbis');
+      if (result == null) return const <String>[];
+      return result
+          .map((abi) => abi.trim())
+          .where((abi) => abi.isNotEmpty)
+          .toList(growable: false);
+    } catch (_) {
+      return const <String>[];
+    }
+  }
+
   /// Returns the count and total size of cached `claw-media-v*.apk(.part)`
   /// files currently present in the temporary directory.
   Future<CachedApkSummary> getCachedApkSummary() async {

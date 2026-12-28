@@ -1424,10 +1424,13 @@ class _UpdateBannerState extends ConsumerState<_UpdateBanner> {
   Widget build(BuildContext context) {
     final service = ref.watch(appConfigServiceProvider);
     final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
+    final supportedAbis =
+        ref.watch(deviceSupportedAbisProvider).valueOrNull ?? const <String>[];
     final downloadUrl = service.resolvePlatformDownloadUrl(
       widget.update,
       Theme.of(context).platform,
       isAndroidTv: isTv,
+      supportedAbis: supportedAbis,
     );
     final percentLabel = _progress != null
         ? '${(_progress! * 100).round()}%'

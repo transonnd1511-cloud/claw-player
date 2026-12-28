@@ -148,6 +148,63 @@ void main() {
         isNull,
       );
     });
+
+    test('prefers ABI-specific android/androidTv URLs and falls back to universal', () {
+      const abiInfo = AppUpdateInfo(
+        latestVersion: '1.2.0',
+        minSupportedVersion: '1.0.0',
+        downloads: {
+          'android': 'https://example.com/app-universal.apk',
+          'android_arm64-v8a': 'https://example.com/app-arm64.apk',
+          'android_armeabi-v7a': 'https://example.com/app-v7a.apk',
+          'androidTv': 'https://example.com/app-tv-universal.apk',
+          'androidTv_armeabi-v7a': 'https://example.com/app-tv-v7a.apk',
+        },
+      );
+
+      expect(
+        service.resolvePlatformDownloadUrl(
+          abiInfo,
+          TargetPlatform.android,
+          supportedAbis: const ['arm64-v8a', 'armeabi-v7a'],
+        ),
+        'https://example.com/app-arm64.apk',
+      );
+      expect(
+        service.resolvePlatformDownloadUrl(
+          abiInfo,
+          TargetPlatform.android,
+          supportedAbis: const ['armeabi-v7a'],
+        ),
+        'https://example.com/app-v7a.apk',
+      );
+      expect(
+        service.resolvePlatformDownloadUrl(
+          abiInfo,
+          TargetPlatform.android,
+          supportedAbis: const ['x86_64'],
+        ),
+        'https://example.com/app-universal.apk',
+      );
+      expect(
+        service.resolvePlatformDownloadUrl(
+          abiInfo,
+          TargetPlatform.android,
+          isAndroidTv: true,
+          supportedAbis: const ['armeabi-v7a'],
+        ),
+        'https://example.com/app-tv-v7a.apk',
+      );
+      expect(
+        service.resolvePlatformDownloadUrl(
+          abiInfo,
+          TargetPlatform.android,
+          isAndroidTv: true,
+          supportedAbis: const ['arm64-v8a'],
+        ),
+        'https://example.com/app-tv-universal.apk',
+      );
+    });
   });
 
   group('AppConfigService.fetchIfConfigured', () {

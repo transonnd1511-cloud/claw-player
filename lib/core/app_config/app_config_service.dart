@@ -75,25 +75,43 @@ class AppConfigService {
 
   /// Resolves the download URL for [platform] from [info.downloads].
   ///
-  /// On Android TV (`TargetPlatform.android` with `isAndroidTv: true`), prefers
-  /// `'androidTv'` and falls back to `'android'`.
+  /// On Android (`TargetPlatform.android`), checks ABI-specific keys in
+  /// [supportedAbis] preference order before falling back to the generic
+  /// `'androidTv'` / `'android'` universal APK keys so older app versions
+  /// remain compatible.
+  ///
+  /// On Android TV (`isAndroidTv: true`), prefers `'androidTv_<abi>'` ->
+  /// `'androidTv'` -> `'android_<abi>'` -> `'android'`.
   String? resolvePlatformDownloadUrl(
     AppUpdateInfo info,
     TargetPlatform platform, {
     bool isAndroidTv = false,
+    List<String> supportedAbis = const <String>[],
   }) {
     String? nonEmpty(String? value) =>
         value != null && value.trim().isNotEmpty ? value : null;
 
+    String? firstAbiMatch(String prefix) {
+      for (final rawAbi in supportedAbis) {
+        final abi = rawAbi.trim();
+        if (abi.isEmpty) continue;
+        final match = nonEmpty(info.downloads['${prefix}_$abi']);
+        if (match != null) {
+          return match;
+        }
+      }
+      return null;
+    }
+
     switch (platform) {
       case TargetPlatform.android:
         if (isAndroidTv) {
-          final tvUrl = nonEmpty(info.downloads['androidTv']);
-          if (tvUrl != null) {
-            return tvUrl;
-          }
+          return firstAbiMatch('androidTv') ??
+              nonEmpty(info.downloads['androidTv']) ??
+              firstAbiMatch('android') ??
+              nonEmpty(info.downloads['android']);
         }
-        return nonEmpty(info.downloads['android']);
+        return firstAbiMatch('android') ?? nonEmpty(info.downloads['android']);
       case TargetPlatform.macOS:
         return nonEmpty(info.downloads['macos']);
       case TargetPlatform.iOS:

@@ -27,20 +27,24 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "com.clawmedia.claw_media/app_updater"
         ).setMethodCallHandler { call, result ->
-            if (call.method == "installApk") {
-                val path = call.argument<String>("path")
-                if (path.isNullOrBlank()) {
-                    result.error("INVALID_ARGS", "Missing APK path", null)
-                    return@setMethodCallHandler
+            when (call.method) {
+                "installApk" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrBlank()) {
+                        result.error("INVALID_ARGS", "Missing APK path", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val status = installApk(path)
+                        result.success(status)
+                    } catch (e: Exception) {
+                        result.error("INSTALL_FAILED", e.message, null)
+                    }
                 }
-                try {
-                    val status = installApk(path)
-                    result.success(status)
-                } catch (e: Exception) {
-                    result.error("INSTALL_FAILED", e.message, null)
+                "getSupportedAbis" -> {
+                    result.success(Build.SUPPORTED_ABIS.toList())
                 }
-            } else {
-                result.notImplemented()
+                else -> result.notImplemented()
             }
         }
 
