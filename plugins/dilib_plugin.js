@@ -168,6 +168,19 @@ async function getDetail(id) {
     });
   }
 
+  if (episodes.length === 0) {
+    const idMatch = String(id).match(/\/([^/]+)-(\d+)\.html/i);
+    if (idMatch) {
+      const slug = idMatch[1];
+      const numId = idMatch[2];
+      const base = getConfig().baseUrl;
+      episodes.push({
+        id: `${base}/img/audio/${numId}-${slug}-thuviensach.vn.mp3`,
+        name: 'Nghe Audio',
+      });
+    }
+  }
+
   return {
     id: String(id),
     title,
