@@ -821,6 +821,68 @@ void main() {
       expect(badgeTopRight.dy, lessThan(60));
     },
   );
+
+  testWidgets(
+    'update banner shows 3 build variants, pre-selects remembered choice, and downloads selected URL',
+    (tester) async {
+      final localDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(localDb.close);
+      final repo = _FakeHomePluginRepository()
+        ..customItems = const [MediaItem(id: 'm1', title: 'Movie One')];
+      final fakeUpdater = _FakeAppUpdater();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(localDb),
+            pluginRepositoryProvider.overrideWithValue(repo),
+            enabledPluginsProvider.overrideWith((ref, _) async => [moviePlugin]),
+            deviceSupportedAbisProvider.overrideWith(
+              (ref) async => const ['arm64-v8a', 'armeabi-v7a'],
+            ),
+            updateAbiPreferenceProvider.overrideWith((ref) async => 'armeabi-v7a'),
+            appUpdateCheckProvider.overrideWith(
+              (ref) async => const AppUpdateInfo(
+                latestVersion: '1.0.21',
+                minSupportedVersion: '1.0.0',
+                changelog: 'Split ABI builds',
+                downloads: {
+                  'android': 'https://example.com/claw-media-v1.0.21.apk',
+                  'android_arm64-v8a':
+                      'https://example.com/claw-media-v1.0.21-arm64-v8a.apk',
+                  'android_armeabi-v7a':
+                      'https://example.com/claw-media-v1.0.21-armeabi-v7a.apk',
+                },
+              ),
+            ),
+            appUpdaterProvider.overrideWithValue(fakeUpdater),
+          ],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('home-update-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chọn phiên bản tải về'), findsOneWidget);
+      expect(
+        find.text('Đã chọn sẵn phiên bản bạn dùng ở lần trước.'),
+        findsOneWidget,
+      );
+      expect(find.text('64-bit (arm64-v8a)'), findsOneWidget);
+      expect(find.text('32-bit (armeabi-v7a)'), findsOneWidget);
+      expect(find.text('Bản đầy đủ (Universal)'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('confirm-update-variant-button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        fakeUpdater.requestedUrls,
+        ['https://example.com/claw-media-v1.0.21-armeabi-v7a.apk'],
+      );
+    },
+  );
 }
 
 class _FakeAppUpdater extends AppUpdater {

@@ -505,6 +505,14 @@ final deviceSupportedAbisProvider = FutureProvider<List<String>>((ref) async {
   return ref.watch(appUpdaterProvider).getSupportedAbis();
 });
 
+/// Reads the user's remembered Android APK build preference
+/// (`'arm64-v8a'`, `'armeabi-v7a'`, `'universal'`, or `''` if unset).
+final updateAbiPreferenceProvider = FutureProvider<String>((ref) async {
+  return ref.watch(appPreferencesProvider).readStringSetting(
+        AppPreferences.keyUpdateAbiPreference,
+      );
+});
+
 /// Checks remote app configuration on startup and returns [AppUpdateInfo] if a
 /// strictly newer semantic version is available. Also cleans up any already-
 /// installed cached APK installers on startup.

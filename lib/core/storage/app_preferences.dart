@@ -20,6 +20,7 @@ class AppPreferences {
   static const String keyReaderVolumeKeys = 'reader_volume_keys';
   static const String keyPlayerBackgroundAudio = 'player_background_audio';
   static const String keyAppMute = 'app_mute';
+  static const String keyUpdateAbiPreference = 'update_abi_preference';
 
   final Future<Directory> Function()? _customDirectoryProvider;
 

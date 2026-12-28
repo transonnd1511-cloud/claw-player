@@ -1,9 +1,11 @@
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/app_config/app_config_model.dart';
+import 'package:claw_media/core/app_config/app_config_service.dart';
 import 'package:claw_media/core/app_config/app_updater.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/core/storage/app_preferences.dart';
 import 'package:claw_media/features/home/home_sections_view.dart';
 import 'package:claw_media/features/home/source_picker_sheet.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
@@ -1363,6 +1365,105 @@ class _UpdateBannerState extends ConsumerState<_UpdateBanner> {
   bool _isDownloading = false;
   double? _progress;
 
+  Future<void> _handleUpdateTap(
+    String fallbackUrl,
+    List<AndroidBuildOption> buildOptions,
+    String rememberedVariant,
+  ) async {
+    if (_isDownloading) return;
+
+    var selectedUrl = fallbackUrl;
+    if (buildOptions.length > 1) {
+      final hasRemembered = buildOptions.any((o) => o.id == rememberedVariant);
+      final initialId = hasRemembered
+          ? rememberedVariant
+          : buildOptions
+                .firstWhere(
+                  (o) => o.isRecommended,
+                  orElse: () => buildOptions.first,
+                )
+                .id;
+
+      final chosen = await showDialog<AndroidBuildOption>(
+        context: context,
+        builder: (dialogContext) {
+          var selectedId = initialId;
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              return AlertDialog(
+                title: const Text('Chọn phiên bản tải về'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (hasRemembered)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Đã chọn sẵn phiên bản bạn dùng ở lần trước.',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      RadioGroup<String>(
+                        groupValue: selectedId,
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setDialogState(() => selectedId = value);
+                        },
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: buildOptions.map((opt) {
+                            final subtitleParts = <String>[opt.description];
+                            if (opt.isRecommended) {
+                              subtitleParts.add('Khuyên dùng cho thiết bị này');
+                            }
+                            return RadioListTile<String>(
+                              value: opt.id,
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(opt.label),
+                              subtitle: Text(subtitleParts.join(' • ')),
+                            );
+                          }).toList(growable: false),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Text('Huỷ'),
+                  ),
+                  FilledButton(
+                    key: const Key('confirm-update-variant-button'),
+                    onPressed: () {
+                      final match = buildOptions.firstWhere(
+                        (o) => o.id == selectedId,
+                        orElse: () => buildOptions.first,
+                      );
+                      Navigator.of(dialogContext).pop(match);
+                    },
+                    child: const Text('Tải & Cập nhật'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+      if (!mounted || chosen == null) return;
+      selectedUrl = chosen.url;
+      await ref.read(appPreferencesProvider).writeStringSetting(
+            AppPreferences.keyUpdateAbiPreference,
+            chosen.id,
+          );
+      ref.invalidate(updateAbiPreferenceProvider);
+    }
+
+    await _startUpdate(selectedUrl);
+  }
+
   Future<void> _startUpdate(String downloadUrl) async {
     if (_isDownloading) return;
     setState(() {
@@ -1426,11 +1527,21 @@ class _UpdateBannerState extends ConsumerState<_UpdateBanner> {
     final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
     final supportedAbis =
         ref.watch(deviceSupportedAbisProvider).valueOrNull ?? const <String>[];
+    final rememberedVariant =
+        ref.watch(updateAbiPreferenceProvider).valueOrNull ?? '';
+    final buildOptions = Theme.of(context).platform == TargetPlatform.android
+        ? service.resolveAndroidBuildOptions(
+            widget.update,
+            isAndroidTv: isTv,
+            supportedAbis: supportedAbis,
+          )
+        : const <AndroidBuildOption>[];
     final downloadUrl = service.resolvePlatformDownloadUrl(
       widget.update,
       Theme.of(context).platform,
       isAndroidTv: isTv,
       supportedAbis: supportedAbis,
+      preferredVariant: rememberedVariant,
     );
     final percentLabel = _progress != null
         ? '${(_progress! * 100).round()}%'
@@ -1496,7 +1607,11 @@ class _UpdateBannerState extends ConsumerState<_UpdateBanner> {
                         )
                       : FilledButton.tonal(
                           key: const Key('home-update-button'),
-                          onPressed: () => _startUpdate(downloadUrl),
+                          onPressed: () => _handleUpdateTap(
+                            downloadUrl,
+                            buildOptions,
+                            rememberedVariant,
+                          ),
                           child: const Text('Cập nhật'),
                         ),
                 IconButton(
