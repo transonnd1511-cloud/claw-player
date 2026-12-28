@@ -81,15 +81,41 @@ function parseBookCards(html) {
 }
 
 async function getCategories() {
-  return [
+  const base = getConfig().baseUrl;
+  const fallback = [
     { id: 'sach-noi', name: 'Sách nói mới' },
-    { id: 'sach-noi/tam-ly-ky-nang', name: 'Tâm lý - Kỹ năng' },
-    { id: 'sach-noi/ton-giao-tam-linh', name: 'Tôn giáo - Tâm linh' },
-    { id: 'sach-noi/khoa-hoc-cong-nghe', name: 'Khoa học - Công nghệ' },
-    { id: 'sach-noi/kinh-doanh-quan-tri', name: 'Kinh doanh - Quản trị' },
-    { id: 'sach-noi/van-hoc-nghe-thuat', name: 'Văn học - Nghệ thuật' },
+    { id: 'sach-noi/tam-ly-ky-nang', name: 'Tâm Lý - Kỹ Năng' },
+    { id: 'sach-noi/ton-giao-tam-linh', name: 'Tôn Giáo - Tâm Linh' },
+    { id: 'sach-noi/khoa-hoc-cong-nghe', name: 'Khoa Học - Công Nghệ' },
+    { id: 'sach-noi/quan-tri-kinh-doanh', name: 'Quản Trị - Kinh Doanh' },
+    { id: 'sach-noi/van-hoc-nghe-thuat', name: 'Văn Học - Nghệ Thuật' },
     { id: 'radio', name: 'Radio' },
   ];
+  try {
+    const html = await fetchHtml(`${base}/sach-noi/`);
+    const sachNoiCats = [{ id: 'sach-noi', name: 'Sách nói mới' }];
+    const radioCats = [{ id: 'radio', name: 'Radio' }];
+    const seen = new Set(['/sach-noi/', '/radio/']);
+    const regex = /<a[^>]+href=["'](\/(?:sach-noi|radio)\/[^"']*\/)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let m;
+    while ((m = regex.exec(html)) !== null) {
+      const href = m[1];
+      if (seen.has(href)) continue;
+      const name = stripTags(m[2]);
+      if (!name) continue;
+      seen.add(href);
+      const id = href.replace(/^\/|\/$/g, '');
+      if (id.startsWith('sach-noi/')) {
+        sachNoiCats.push({ id, name });
+      } else {
+        radioCats.push({ id, name });
+      }
+    }
+    const combined = [...sachNoiCats, ...radioCats];
+    return combined.length > 2 ? combined : fallback;
+  } catch (_) {
+    return fallback;
+  }
 }
 
 async function getHome(page = 1, categoryId = null) {

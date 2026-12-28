@@ -10,7 +10,7 @@
       "id": "dilib",
       "name": "Dilib Sách Nói",
       "type": "audiobook",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "iconUrl": "https://dilib.vn/images/logomini.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/dilib_plugin.js",
