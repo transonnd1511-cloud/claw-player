@@ -114,7 +114,7 @@ class _SourcePickerContent extends StatelessWidget {
               for (final group in groups)
                 if ((grouped[group.id] ?? const []).isNotEmpty) ...[
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
                     child: Text(
                       group.name,
                       style: theme.textTheme.labelMedium?.copyWith(
@@ -125,6 +125,12 @@ class _SourcePickerContent extends StatelessWidget {
                   ),
                   for (final plugin in grouped[group.id]!)
                     ListTile(
+                      dense: true,
+                      visualDensity: const VisualDensity(vertical: -2),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 0,
+                      ),
                       autofocus: autofocusActive &&
                           plugin.pluginId == activePlugin.pluginId,
                       selected: plugin.pluginId == activePlugin.pluginId,
@@ -134,13 +140,18 @@ class _SourcePickerContent extends StatelessWidget {
                       leading: PluginLogoAvatar(
                         iconUrl: plugin.iconUrl,
                         type: plugin.type,
-                        size: 36,
-                        borderRadius: 8,
+                        size: 30,
+                        borderRadius: 7,
                         highlighted: plugin.pluginId == activePlugin.pluginId,
                       ),
-                      title: Text(plugin.name),
+                      title: Text(
+                        plugin.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       subtitle: Text(
                         '${plugin.format.toUpperCase()} • v${plugin.version}',
+                        style: const TextStyle(fontSize: 11),
                       ),
                       onTap: () => Navigator.of(context).pop(plugin.pluginId),
                     ),

@@ -606,7 +606,7 @@ class _ActiveSourceCard extends StatelessWidget {
         child: InkWell(
           onTap: plugin.enabled ? onSelect : null,
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -615,18 +615,18 @@ class _ActiveSourceCard extends StatelessWidget {
                     PluginLogoAvatar(
                       iconUrl: plugin.iconUrl,
                       type: plugin.type,
-                      size: 42,
-                      borderRadius: 10,
+                      size: 34,
+                      borderRadius: 8,
                       highlighted: isActive,
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
+                            spacing: 6,
+                            runSpacing: 2,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
@@ -637,16 +637,17 @@ class _ActiveSourceCard extends StatelessWidget {
                               ),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
+                                  horizontal: 6,
+                                  vertical: 1,
                                 ),
                                 decoration: BoxDecoration(
                                   color: theme.colorScheme.secondaryContainer,
-                                  borderRadius: BorderRadius.circular(6),
+                                  borderRadius: BorderRadius.circular(5),
                                 ),
                                 child: Text(
                                   plugin.type.toUpperCase(),
                                   style: theme.textTheme.labelSmall?.copyWith(
+                                    fontSize: 10,
                                     color:
                                         theme.colorScheme.onSecondaryContainer,
                                     fontWeight: FontWeight.w700,
@@ -656,16 +657,17 @@ class _ActiveSourceCard extends StatelessWidget {
                               if (isActive)
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
+                                    horizontal: 6,
+                                    vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
                                     color: theme.colorScheme.primary,
-                                    borderRadius: BorderRadius.circular(6),
+                                    borderRadius: BorderRadius.circular(5),
                                   ),
                                   child: Text(
                                     'Đang dùng',
                                     style: theme.textTheme.labelSmall?.copyWith(
+                                      fontSize: 10,
                                       color: Colors.white,
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -673,12 +675,13 @@ class _ActiveSourceCard extends StatelessWidget {
                                 ),
                             ],
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 1),
                           Text(
                             '$repoName • v${plugin.version} • ${plugin.format.toUpperCase()}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 11,
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
@@ -687,32 +690,48 @@ class _ActiveSourceCard extends StatelessWidget {
                     ),
                     Switch(
                       key: Key('source-toggle-${plugin.pluginId}'),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       value: plugin.enabled,
                       onChanged: onToggle,
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 6),
               Wrap(
-                spacing: 8,
-                runSpacing: 6,
+                spacing: 6,
+                runSpacing: 4,
                 children: [
                   if (!isActive && plugin.enabled)
                     FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        minimumSize: const Size(0, 30),
+                      ),
                       onPressed: onSelect,
-                      icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                      label: const Text('Chọn'),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                      label: const Text('Chọn', style: TextStyle(fontSize: 12)),
                     ),
                   OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      minimumSize: const Size(0, 30),
+                    ),
                     onPressed: onEditConfig,
-                    icon: const Icon(Icons.tune, size: 18),
-                    label: const Text('Cài đặt'),
+                    icon: const Icon(Icons.tune, size: 16),
+                    label: const Text('Cài đặt', style: TextStyle(fontSize: 12)),
                   ),
                   if (plugin.format == PluginFormat.js.name)
                     TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 30),
+                      ),
                       onPressed: onDebug,
-                      icon: const Icon(Icons.terminal, size: 18),
-                      label: const Text('Debug'),
+                      icon: const Icon(Icons.terminal, size: 16),
+                      label: const Text('Debug', style: TextStyle(fontSize: 12)),
                     ),
                 ],
               ),
@@ -756,7 +775,15 @@ class _RepositoryTile extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         initiallyExpanded: true,
-        title: Text(repo.repoName),
+        dense: true,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        childrenPadding: EdgeInsets.zero,
+        title: Text(
+          repo.repoName,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -764,13 +791,14 @@ class _RepositoryTile extends ConsumerWidget {
               repo.url,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall,
+              style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
             ),
             Text(
               repo.author != null && repo.author!.isNotEmpty
                   ? '${repo.author} • $syncedLabel'
                   : syncedLabel,
               style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 11,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -780,24 +808,27 @@ class _RepositoryTile extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Switch(
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               value: repo.enabled,
               onChanged: onToggle,
             ),
             IconButton(
               tooltip: 'Sync repository',
+              visualDensity: VisualDensity.compact,
               onPressed: isSyncing ? null : onSync,
               icon: isSyncing
                   ? const SizedBox(
-                      width: 18,
-                      height: 18,
+                      width: 16,
+                      height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.refresh),
+                  : const Icon(Icons.refresh, size: 20),
             ),
             IconButton(
               tooltip: 'Delete repository',
+              visualDensity: VisualDensity.compact,
               onPressed: onDelete,
-              icon: const Icon(Icons.delete_outline),
+              icon: const Icon(Icons.delete_outline, size: 20),
             ),
           ],
         ),
@@ -826,31 +857,60 @@ class _RepositoryTile extends ConsumerWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         ListTile(
+                          dense: true,
+                          visualDensity: const VisualDensity(vertical: -2),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 0,
+                          ),
                           leading: PluginLogoAvatar(
                             iconUrl: plugin.iconUrl,
                             type: plugin.type,
-                            size: 36,
-                            borderRadius: 8,
+                            size: 28,
+                            borderRadius: 6,
                           ),
-                          title: Text(plugin.name),
+                          title: Text(
+                            plugin.name,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           subtitle: Text(
                             '${plugin.type.toUpperCase()} • ${plugin.format.toUpperCase()} • v${plugin.version}',
+                            style: const TextStyle(fontSize: 11),
                           ),
                         ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(68, 0, 16, 10),
+                          padding: const EdgeInsets.fromLTRB(52, 0, 12, 6),
                           child: Align(
                             alignment: Alignment.centerLeft,
                             child: Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
+                              spacing: 6,
+                              runSpacing: 4,
                               children: [
                                 OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                    minimumSize: const Size(0, 28),
+                                  ),
                                   onPressed: () => onEditConfig(plugin),
-                                  child: const Text('Edit Config'),
+                                  child: const Text(
+                                    'Edit Config',
+                                    style: TextStyle(fontSize: 12),
+                                  ),
                                 ),
                                 if (plugin.format == PluginFormat.js.name)
                                   TextButton(
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      minimumSize: const Size(0, 28),
+                                    ),
                                     onPressed: () =>
                                         onOpenPlayground(plugin.pluginId),
                                     child: const Text('Playground'),
