@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.19",
+    "latestVersion": "1.0.20",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Thêm nút Yêu thích và giữ màn hình tua 2.0x kiểu TikTok cho Short Feed, ẩn nút lên/xuống trên UI (giữ phím điều hướng PC/TV), và thêm nút đóng (x) ẩn dải Lịch sử trên trang chủ.",
+    "changelog": "Thêm tính năng Sách nói (Audiobook) hỗ trợ phát nền & tải offline, repo 1234 (Dilib, RadioSách, Sách Nói Việt Nam), thu gọn giao diện danh sách nguồn và cho phép chọn nguồn nạp khi thêm repo.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.19/claw-media-v1.0.19.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.19/claw-media-v1.0.19.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.20/claw-media-v1.0.20.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.20/claw-media-v1.0.20.apk"
     }
   }
 }
