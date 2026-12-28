@@ -145,7 +145,8 @@ function parseBookItems(html) {
 }
 
 async function getCategories() {
-  return [
+  const base = getConfig().baseUrl;
+  const fallback = [
     { id: 'all', name: 'Nghe nhiều' },
     { id: 'danh-muc/tu-duy-ky-nang', name: 'Tư duy - Kỹ năng' },
     { id: 'danh-muc/kinh-te-khoi-nghiep', name: 'Kinh tế - Khởi nghiệp' },
@@ -154,6 +155,24 @@ async function getCategories() {
     { id: 'danh-muc/tu-lieu-lich-su', name: 'Tư liệu - Lịch sử' },
     { id: 'danh-muc/kien-thuc-tong-hop', name: 'Kiến thức tổng hợp' },
   ];
+  try {
+    const html = await fetchHtml(`${base}/the-loai.html`);
+    const cats = [{ id: 'all', name: 'Nghe nhiều' }];
+    const seen = new Set();
+    const regex = /<a[^>]+href=["'](\/(?:danh-muc|the-loai)\/[^"']+\.html)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let m;
+    while ((m = regex.exec(html)) !== null) {
+      const href = m[1];
+      if (seen.has(href)) continue;
+      const name = stripTags(m[2]);
+      if (!name) continue;
+      seen.add(href);
+      cats.push({ id: href.replace(/^\/|\.html$/g, ''), name });
+    }
+    return cats.length > 1 ? cats : fallback;
+  } catch (_) {
+    return fallback;
+  }
 }
 
 async function getHome(page = 1, categoryId = null) {

@@ -95,13 +95,31 @@ function parseArticles(html) {
 }
 
 async function getCategories() {
-  return [
+  const base = getConfig().baseUrl;
+  const fallback = [
     { id: 'all', name: 'Mới nhất' },
     { id: 'loi-khuyen-thanh-cong-vi-dai', name: 'Lời khuyên thành công' },
     { id: 'kinh-dien-ve-tu-duy-thanh-cong', name: 'Tư duy thành công' },
     { id: 'bi-quyet-lam-chu-ban-than', name: 'Làm chủ bản thân' },
     { id: 'nhac-hay-tinh-tam-thu-gian', name: 'Nhạc hay thư giãn' },
   ];
+  try {
+    const html = await fetchHtml(`${base}/`);
+    const cats = [{ id: 'all', name: 'Mới nhất' }];
+    const seen = new Set();
+    const regex = /<a[^>]+href=["']https?:\/\/sachnoivietnam\.com\/category\/([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let m;
+    while ((m = regex.exec(html)) !== null) {
+      const slug = m[1].replace(/\/+$/, '');
+      const name = stripTags(m[2]);
+      if (!slug || !name || seen.has(slug)) continue;
+      seen.add(slug);
+      cats.push({ id: slug, name });
+    }
+    return cats.length > 1 ? cats : fallback;
+  } catch (_) {
+    return fallback;
+  }
 }
 
 async function getHome(page = 1, categoryId = null) {
