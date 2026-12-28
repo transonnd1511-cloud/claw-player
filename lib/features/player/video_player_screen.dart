@@ -268,7 +268,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   bool get _isIptv => widget.channels.isNotEmpty;
 
   bool get _isAudioOnly =>
-      !_isIptv && (_activeStream?.isAudio ?? false);
+      !_isIptv &&
+      (widget.mediaType == 'audiobook' || (_activeStream?.isAudio ?? false));
 
   bool get _isMobilePlatform =>
       defaultTargetPlatform == TargetPlatform.android ||

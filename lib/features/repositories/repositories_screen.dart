@@ -25,6 +25,8 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
       'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo.json';
   static const String extendedSourceRepoUrl =
       'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo_2.json';
+  static const String audiobookSourceRepoUrl =
+      'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo_3.json';
 
   final TextEditingController _urlController = TextEditingController();
   bool _isAdding = false;
@@ -57,6 +59,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     final url = switch (rawInput) {
       '0000' => defaultSourceRepoUrl,
       '7890' => extendedSourceRepoUrl,
+      '1234' => audiobookSourceRepoUrl,
       _ => rawInput,
     };
     final uri = Uri.tryParse(url);

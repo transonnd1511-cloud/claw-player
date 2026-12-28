@@ -5,6 +5,7 @@ import 'package:claw_media/core/app_config/app_config_model.dart';
 import 'package:claw_media/core/app_config/app_config_service.dart';
 import 'package:claw_media/core/app_config/app_updater.dart';
 import 'package:claw_media/core/debug/debug_telemetry.dart';
+import 'package:claw_media/core/downloads/offline_download_service.dart';
 import 'package:claw_media/core/plugin_engine/js_plugin_runtime.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/full_backup_service.dart';
@@ -191,6 +192,15 @@ final pluginRepositoryProvider = Provider<PluginRepository>((ref) {
   return PluginRepository(
     ref.watch(repoManagerProvider),
     ref.watch(jsPluginRuntimeProvider),
+  );
+});
+
+/// Manages offline downloads for audiobooks and media episodes.
+final offlineDownloadServiceProvider =
+    ChangeNotifierProvider<OfflineDownloadService>((ref) {
+  return OfflineDownloadService(
+    ref.watch(dioProvider),
+    ref.watch(pluginRepositoryProvider),
   );
 });
 

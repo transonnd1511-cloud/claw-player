@@ -31,6 +31,7 @@ class SourceGroupCatalog {
     'bilingual': 'Song ngữ',
     'sports': 'Thể thao',
     'short': 'Shorts',
+    'audiobook': 'Sách nói',
   };
 
   factory SourceGroupCatalog.fromRepositories(List<Repository> repositories) {

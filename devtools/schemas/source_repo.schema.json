@@ -111,7 +111,8 @@
             "iptv",
             "bilingual",
             "sports",
-            "short"
+            "short",
+            "audiobook"
           ],
           "description": "Core media category/player engine handled by this plugin."
         },

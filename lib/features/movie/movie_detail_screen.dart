@@ -44,8 +44,20 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
 
   bool _isFavorite = false;
   bool _isTogglingFavorite = false;
+  bool _isDownloadingAll = false;
   HistoryEntry? _historyEntry;
   String? _resolvingEpisodeId;
+
+  String _resolvedMediaType() {
+    final plugins =
+        ref.read(availablePluginsProvider(null)).valueOrNull ?? const [];
+    for (final p in plugins) {
+      if (p.pluginId == widget.pluginId && p.type.trim().isNotEmpty) {
+        return p.type;
+      }
+    }
+    return 'movie';
+  }
 
   @override
   void initState() {
@@ -174,9 +186,28 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
 
     setState(() => _resolvingEpisodeId = episode.id);
     try {
-      final streamResult = await ref
-          .read(pluginRepositoryProvider)
-          .getStream(widget.pluginId, episode.id);
+      final mediaType = _resolvedMediaType();
+      final downloadService = ref.read(offlineDownloadServiceProvider);
+      final offlineItem = downloadService.getDownloadedEpisode(
+        widget.pluginId,
+        widget.itemId,
+        episode.id,
+      );
+
+      final List<StreamSource> streams;
+      if (offlineItem != null) {
+        streams = [
+          StreamSource(
+            url: offlineItem.localPath,
+            quality: 'Offline',
+          ),
+        ];
+      } else {
+        final streamResult = await ref
+            .read(pluginRepositoryProvider)
+            .getStream(widget.pluginId, episode.id);
+        streams = streamResult.streams;
+      }
       if (!mounted) return;
 
       final resumeSeconds =
@@ -188,7 +219,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
       await ref.read(appDatabaseProvider).upsertHistory(
             pluginId: widget.pluginId,
             itemId: widget.itemId,
-            type: 'movie',
+            type: mediaType,
             title: detail.title,
             posterUrl: posterUrl,
             lastEpisodeOrChapterId: episode.id,
@@ -200,13 +231,13 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
 
       final args = VideoPlayerArgs(
         title: detail.title,
-        streams: streamResult.streams,
+        streams: streams,
         pluginId: widget.pluginId,
         itemId: widget.itemId,
         episodeId: episode.id,
         episodeName: episode.name,
         posterUrl: posterUrl,
-        mediaType: 'movie',
+        mediaType: mediaType,
         initialPositionSeconds: resumeSeconds,
         episodes: serverEpisodes,
         initialEpisodeIndex: episodeIndex,
@@ -236,6 +267,110 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to load stream: $message')),
       );
+    }
+  }
+
+  Future<void> _handleEpisodeDownloadAction(Episode episode) async {
+    final detail = _detail;
+    if (detail == null) return;
+    final downloadService = ref.read(offlineDownloadServiceProvider);
+    if (downloadService.isDownloading(
+      widget.pluginId,
+      widget.itemId,
+      episode.id,
+    )) {
+      downloadService.cancelDownload(widget.pluginId, widget.itemId, episode.id);
+      return;
+    }
+
+    final existing = downloadService.getDownloadedEpisode(
+      widget.pluginId,
+      widget.itemId,
+      episode.id,
+    );
+    if (existing != null) {
+      await downloadService.deleteDownload(
+        widget.pluginId,
+        widget.itemId,
+        episode.id,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Đã xóa bản offline: ${episode.name}')),
+        );
+      }
+      return;
+    }
+
+    try {
+      await downloadService.downloadEpisode(
+        pluginId: widget.pluginId,
+        itemId: widget.itemId,
+        title: detail.title,
+        episodeId: episode.id,
+        episodeName: episode.name,
+        posterUrl: detail.posterUrl ?? widget.posterUrl,
+        mediaType: _resolvedMediaType(),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Đã tải xong offline: ${episode.name}')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Tải thất bại (${episode.name}): $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _downloadAllEpisodes(List<Episode> episodes) async {
+    if (_isDownloadingAll || episodes.isEmpty) return;
+    final detail = _detail;
+    if (detail == null) return;
+    setState(() => _isDownloadingAll = true);
+    final downloadService = ref.read(offlineDownloadServiceProvider);
+    var successCount = 0;
+    try {
+      for (final ep in episodes) {
+        if (!mounted) break;
+        if (downloadService.getDownloadedEpisode(
+              widget.pluginId,
+              widget.itemId,
+              ep.id,
+            ) !=
+            null) {
+          successCount++;
+          continue;
+        }
+        try {
+          await downloadService.downloadEpisode(
+            pluginId: widget.pluginId,
+            itemId: widget.itemId,
+            title: detail.title,
+            episodeId: ep.id,
+            episodeName: ep.name,
+            posterUrl: detail.posterUrl ?? widget.posterUrl,
+            mediaType: _resolvedMediaType(),
+          );
+          successCount++;
+        } catch (_) {
+          // Continue remaining episodes on individual failure.
+        }
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Đã tải offline $successCount/${episodes.length} phần.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isDownloadingAll = false);
     }
   }
 
@@ -520,9 +655,36 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Episodes (${episodes.length})',
-                    style: Theme.of(context).textTheme.titleMedium,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _resolvedMediaType() == 'audiobook'
+                              ? 'Phần nghe (${episodes.length})'
+                              : 'Episodes (${episodes.length})',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      if (episodes.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: _isDownloadingAll
+                              ? null
+                              : () => _downloadAllEpisodes(episodes),
+                          icon: _isDownloadingAll
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.download_for_offline_outlined,
+                                  size: 18),
+                          label: Text(
+                            _isDownloadingAll ? 'Đang tải...' : 'Tải tất cả',
+                          ),
+                        ),
+                    ],
                   ),
                   if (episodes.length > 20) ...[
                     const SizedBox(height: 8),
@@ -608,6 +770,24 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                     final isResolving = _resolvingEpisodeId == episode.id;
                     final isLastWatched =
                         _historyEntry?.lastEpisodeOrChapterId == episode.id;
+                    final downloadService =
+                        ref.watch(offlineDownloadServiceProvider);
+                    final isDownloading = downloadService.isDownloading(
+                      widget.pluginId,
+                      widget.itemId,
+                      episode.id,
+                    );
+                    final progress = downloadService.getProgress(
+                      widget.pluginId,
+                      widget.itemId,
+                      episode.id,
+                    );
+                    final isDownloaded = downloadService.getDownloadedEpisode(
+                          widget.pluginId,
+                          widget.itemId,
+                          episode.id,
+                        ) !=
+                        null;
 
                     return TvFocusCard(
                       autofocus: index == 0,
@@ -666,6 +846,36 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                                               .onPrimaryContainer
                                           : null,
                                     ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            InkWell(
+                              onTap: () => _handleEpisodeDownloadAction(episode),
+                              borderRadius: BorderRadius.circular(12),
+                              child: Padding(
+                                padding: const EdgeInsets.all(4),
+                                child: isDownloading
+                                    ? SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          value: progress?.fraction,
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : Icon(
+                                        isDownloaded
+                                            ? Icons.download_done_rounded
+                                            : Icons.download_outlined,
+                                        size: 17,
+                                        color: isDownloaded
+                                            ? Theme.of(context)
+                                                .colorScheme
+                                                .primary
+                                            : Theme.of(context)
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                      ),
                               ),
                             ),
                           ],

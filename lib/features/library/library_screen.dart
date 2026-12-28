@@ -1,6 +1,9 @@
 import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/downloads/offline_download_service.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
+import 'package:claw_media/shared/models/media_models.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -26,6 +29,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     (type: 'movie', label: 'Movie'),
     (type: 'comic', label: 'Comic'),
     (type: 'novel', label: 'Novel'),
+    (type: 'audiobook', label: 'Sách nói'),
     (type: 'iptv', label: 'IPTV'),
     (type: 'sports', label: 'Sports'),
   ];
@@ -97,7 +101,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Library'),
@@ -105,6 +109,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             tabs: [
               Tab(icon: Icon(Icons.history), text: 'History'),
               Tab(icon: Icon(Icons.favorite_outline), text: 'Favorites'),
+              Tab(icon: Icon(Icons.download_done_outlined), text: 'Offline'),
             ],
           ),
         ),
@@ -179,6 +184,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     ),
                     onRemove: (entry) => _removeFavoriteEntry(ref, entry),
                     onClear: () => _clearFavorites(ref),
+                  ),
+                  _OfflineTab(
+                    searchQuery: _searchQuery,
+                    selectedType: _selectedType,
                   ),
                 ],
               ),
@@ -502,6 +511,7 @@ class _PosterThumbnail extends StatelessWidget {
       'movie' => Icons.movie_outlined,
       'comic' => Icons.menu_book_outlined,
       'novel' => Icons.auto_stories_outlined,
+      'audiobook' => Icons.headphones_outlined,
       'iptv' => Icons.live_tv_outlined,
       _ => Icons.bookmark_outline,
     };
@@ -519,6 +529,149 @@ class _PosterThumbnail extends StatelessWidget {
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => CircleAvatar(child: Icon(icon)),
       ),
+    );
+  }
+}
+
+class _OfflineTab extends ConsumerWidget {
+  const _OfflineTab({
+    required this.searchQuery,
+    required this.selectedType,
+  });
+
+  final String searchQuery;
+  final String? selectedType;
+
+  String _formatSize(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    if (bytes >= 1024) {
+      return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    }
+    return '$bytes B';
+  }
+
+  Future<void> _playOffline(
+    BuildContext context,
+    OfflineDownloadItem item,
+  ) async {
+    final args = VideoPlayerArgs(
+      title: item.title,
+      streams: [
+        StreamSource(
+          url: item.localPath,
+          quality: 'Offline',
+        ),
+      ],
+      pluginId: item.pluginId,
+      itemId: item.itemId,
+      episodeId: item.episodeId,
+      episodeName: item.episodeName,
+      posterUrl: item.posterUrl,
+      mediaType: item.mediaType,
+    );
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      await router.push('/player', extra: args);
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => VideoPlayerScreen.fromArgs(args),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final service = ref.watch(offlineDownloadServiceProvider);
+    final all = service.downloads;
+    if (all.isEmpty) {
+      return const Center(
+        child: Text('Chưa có sách nói hoặc tập nào được tải offline.'),
+      );
+    }
+
+    final filtered = all.where((item) {
+      if (selectedType != null && item.mediaType != selectedType) {
+        return false;
+      }
+      if (searchQuery.isNotEmpty) {
+        final matchesTitle = item.title.toLowerCase().contains(searchQuery);
+        final matchesEp =
+            item.episodeName.toLowerCase().contains(searchQuery);
+        if (!matchesTitle && !matchesEp) return false;
+      }
+      return true;
+    }).toList();
+
+    if (filtered.isEmpty) {
+      return const Center(
+        child: Text('Không có mục offline nào khớp bộ lọc.'),
+      );
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Row(
+            children: [
+              Text(
+                '${filtered.length} tệp offline',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () => service.clearAll(),
+                icon: const Icon(Icons.delete_sweep_outlined),
+                label: const Text('Xóa tất cả'),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: filtered.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final item = filtered[index];
+              return Card(
+                child: TvFocusCard(
+                  onTap: () => _playOffline(context, item),
+                  child: ListTile(
+                    leading: _PosterThumbnail(
+                      posterUrl: item.posterUrl,
+                      type: item.mediaType,
+                    ),
+                    title: Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${item.episodeName} • ${_formatSize(item.sizeBytes)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Xóa bản offline',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () => service.deleteDownload(
+                        item.pluginId,
+                        item.itemId,
+                        item.episodeId,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
