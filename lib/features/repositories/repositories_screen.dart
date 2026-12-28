@@ -49,6 +49,111 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     }
   }
 
+  Future<Set<String>?> _showPluginSelectionDialog(
+    SourceRepo repo, {
+    Set<String>? initialSelectedIds,
+  }) async {
+    final selected = <String>{
+      if (initialSelectedIds != null)
+        ...initialSelectedIds.where(
+          (id) => repo.plugins.any((p) => p.id == id),
+        )
+      else
+        for (final p in repo.plugins) p.id,
+    };
+
+    return showDialog<Set<String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final allSelected = selected.length == repo.plugins.length;
+          return AlertDialog(
+            title: Text(repo.repoName),
+            content: SizedBox(
+              width: 360,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Chọn nguồn cần nạp (${selected.length}/${repo.plugins.length})',
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          setDialogState(() {
+                            if (allSelected) {
+                              selected.clear();
+                            } else {
+                              selected
+                                ..clear()
+                                ..addAll(repo.plugins.map((p) => p.id));
+                            }
+                          });
+                        },
+                        child: Text(allSelected ? 'Bỏ chọn' : 'Chọn tất cả'),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 1),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 320),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: repo.plugins.length,
+                      itemBuilder: (ctx, index) {
+                        final plugin = repo.plugins[index];
+                        final checked = selected.contains(plugin.id);
+                        return CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: checked,
+                          title: Text(
+                            plugin.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            '${plugin.type.name.toUpperCase()} • v${plugin.version}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          onChanged: (value) {
+                            setDialogState(() {
+                              if (value == true) {
+                                selected.add(plugin.id);
+                              } else {
+                                selected.remove(plugin.id);
+                              }
+                            });
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Hủy'),
+              ),
+              FilledButton(
+                key: const Key('repo-plugin-select-confirm'),
+                onPressed: () => Navigator.of(ctx).pop(Set<String>.of(selected)),
+                child: Text('Nạp (${selected.length})'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _addRepository() async {
     final rawInput = _urlController.text.trim();
     if (rawInput.isEmpty) {
@@ -74,14 +179,35 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     });
 
     try {
-      final repo = await ref.read(repoManagerProvider).addRepository(url);
+      final manager = ref.read(repoManagerProvider);
+      final fetched = await manager.fetchRepositoryManifest(url);
+      if (!mounted) return;
+
+      Set<String>? selectedIds;
+      if (fetched.repo.plugins.length > 1) {
+        setState(() => _isAdding = false);
+        selectedIds = await _showPluginSelectionDialog(fetched.repo);
+        if (selectedIds == null || !mounted) {
+          return;
+        }
+        setState(() => _isAdding = true);
+      }
+
+      final repo = await manager.persistFetchedRepository(
+        url: url,
+        repo: fetched.repo,
+        rawManifestJson: fetched.rawManifestJson,
+        etag: fetched.etag,
+        enabledPluginIds: selectedIds,
+      );
       _urlController.clear();
       _invalidatePluginProviders(url);
+      final loadedCount = selectedIds?.length ?? repo.plugins.length;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Added "${repo.repoName}" (${repo.plugins.length} plugins)',
+              'Added "${repo.repoName}" ($loadedCount/${repo.plugins.length} plugins)',
             ),
           ),
         );
@@ -128,9 +254,38 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   Future<void> _syncRepository(Repository repo) async {
     setState(() => _syncingUrls.add(repo.url));
     try {
-      final updated = await ref
-          .read(repoManagerProvider)
-          .syncRepository(repo.url, forceRefresh: true);
+      final manager = ref.read(repoManagerProvider);
+      final fetched = await manager.fetchRepositoryManifest(
+        repo.url,
+        forceRefresh: true,
+      );
+      if (!mounted) return;
+
+      Set<String>? selectedIds;
+      if (fetched.repo.plugins.length > 1) {
+        final existingPlugins =
+            await ref.read(repoPluginsProvider(repo.url).future);
+        if (!mounted) return;
+        final initialIds = {
+          for (final p in existingPlugins)
+            if (p.enabled) p.pluginId,
+        };
+        setState(() => _syncingUrls.remove(repo.url));
+        selectedIds = await _showPluginSelectionDialog(
+          fetched.repo,
+          initialSelectedIds: initialIds,
+        );
+        if (selectedIds == null || !mounted) {
+          return;
+        }
+        setState(() => _syncingUrls.add(repo.url));
+      }
+
+      final updated = await manager.syncRepository(
+        repo.url,
+        forceRefresh: true,
+        enabledPluginIds: selectedIds,
+      );
       _invalidatePluginProviders(repo.url);
       if (mounted) {
         final name = updated?.repoName ?? repo.repoName;

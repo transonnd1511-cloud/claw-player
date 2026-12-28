@@ -14,26 +14,78 @@ class RepoManagerService {
   final AppDatabase _db;
   final Dio _dio;
 
-  /// Fetches the repository manifest at [url], validates it against
-  /// [SourceRepo], downloads each plugin's entry payload, and persists both the
-  /// repository metadata and cached plugins.
-  Future<SourceRepo> addRepository(String url) async {
-    final response = await _dio.get<dynamic>(url);
+  /// Fetches and parses a repository manifest at [url] without downloading
+  /// individual plugin payloads yet.
+  Future<({SourceRepo repo, String rawManifestJson, String? etag})>
+      fetchRepositoryManifest(
+    String url, {
+    bool forceRefresh = false,
+  }) async {
+    final response = await _dio.get<dynamic>(
+      url,
+      options: Options(
+        headers: forceRefresh
+            ? const <String, dynamic>{'Cache-Control': 'no-cache'}
+            : null,
+      ),
+    );
     final jsonMap = _decodeJsonMap(response.data);
     final repo = SourceRepo.fromJson(jsonMap, sourceUrl: url);
-    final etag = response.headers.value('etag');
-    final payloads = await _downloadPluginPayloads(repo.plugins);
+    return (
+      repo: repo,
+      rawManifestJson: jsonEncode(jsonMap),
+      etag: response.headers.value('etag'),
+    );
+  }
+
+  /// Downloads only the selected [enabledPluginIds] (or all plugins when
+  /// omitted) for an already-fetched [repo] manifest and persists it.
+  Future<SourceRepo> persistFetchedRepository({
+    required String url,
+    required SourceRepo repo,
+    required String rawManifestJson,
+    required String? etag,
+    Set<String>? enabledPluginIds,
+  }) async {
+    final skipIds = enabledPluginIds == null
+        ? const <String>{}
+        : {
+            for (final p in repo.plugins)
+              if (!enabledPluginIds.contains(p.id)) p.id,
+          };
+    final payloads = await _downloadPluginPayloads(
+      repo.plugins,
+      skipPluginIds: skipIds,
+    );
 
     await _persistRepository(
       url: url,
       repo: repo,
-      rawManifestJson: jsonEncode(jsonMap),
+      rawManifestJson: rawManifestJson,
       etag: etag,
       payloads: payloads,
       syncedAt: DateTime.now(),
+      enabledPluginIds: enabledPluginIds,
     );
-
     return repo;
+  }
+
+  /// Fetches the repository manifest at [url], validates it against
+  /// [SourceRepo], downloads each plugin's entry payload (or only
+  /// [enabledPluginIds] when provided), and persists both the repository
+  /// metadata and cached plugins.
+  Future<SourceRepo> addRepository(
+    String url, {
+    Set<String>? enabledPluginIds,
+  }) async {
+    final fetched = await fetchRepositoryManifest(url);
+    return persistFetchedRepository(
+      url: url,
+      repo: fetched.repo,
+      rawManifestJson: fetched.rawManifestJson,
+      etag: fetched.etag,
+      enabledPluginIds: enabledPluginIds,
+    );
   }
 
   /// Synchronizes an already-registered repository at [url] using HTTP
@@ -63,6 +115,7 @@ class RepoManagerService {
   Future<SourceRepo?> syncRepository(
     String url, {
     bool forceRefresh = false,
+    Set<String>? enabledPluginIds,
   }) async {
     final existing = await (_db.select(_db.repositories)
           ..where((t) => t.url.equals(url)))
@@ -117,17 +170,22 @@ class RepoManagerService {
     final existingPlugins = await (_db.select(_db.pluginsCache)
           ..where((t) => t.repoUrl.equals(url)))
         .get();
-    final disabledIds = {
-      for (final p in existingPlugins)
-        if (!p.enabled) p.pluginId,
-    };
+    final skipIds = enabledPluginIds != null
+        ? {
+            for (final p in repo.plugins)
+              if (!enabledPluginIds.contains(p.id)) p.id,
+          }
+        : {
+            for (final p in existingPlugins)
+              if (!p.enabled) p.pluginId,
+          };
     final existingPayloads = {
       for (final p in existingPlugins) p.pluginId: p.scriptPayload,
     };
     final payloads = await _downloadPluginPayloads(
       repo.plugins,
       bypassCache: effectiveForce || repo.lockVersion,
-      skipPluginIds: disabledIds,
+      skipPluginIds: skipIds,
       fallbackPayloads: existingPayloads,
     );
 
@@ -139,6 +197,7 @@ class RepoManagerService {
       payloads: payloads,
       syncedAt: now,
       existingEnabled: existing.enabled,
+      enabledPluginIds: enabledPluginIds,
     );
 
     return repo;
@@ -334,6 +393,7 @@ class RepoManagerService {
     required Map<String, String> payloads,
     required DateTime syncedAt,
     bool? existingEnabled,
+    Set<String>? enabledPluginIds,
   }) {
     return _db.transaction(() async {
       final currentRepo = existingEnabled == null
@@ -386,7 +446,11 @@ class RepoManagerService {
                   overrideConfigJson: Value(
                     preservedById[plugin.id]?.overrideConfigJson,
                   ),
-                  enabled: Value(preservedById[plugin.id]?.enabled ?? true),
+                  enabled: Value(
+                    enabledPluginIds != null
+                        ? enabledPluginIds.contains(plugin.id)
+                        : (preservedById[plugin.id]?.enabled ?? true),
+                  ),
                 ),
             ],
           );

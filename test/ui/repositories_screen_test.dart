@@ -312,6 +312,8 @@ void main() {
       await tester.enterText(find.byType(TextField).first, repoUrl);
       await tester.tap(find.text('Add Repo URL'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('repo-plugin-select-confirm')));
+      await tester.pumpAndSettle();
 
       // Switch back to Danh sách nguồn tab.
       await tester.tap(find.text('Danh sách nguồn'));
@@ -533,6 +535,8 @@ void main() {
       await tester.enterText(find.byType(TextField).first, repoUrl);
       await tester.tap(find.text('Add Repo URL'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('repo-plugin-select-confirm')));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('Danh sách nguồn'));
       await tester.pumpAndSettle();
@@ -587,10 +591,58 @@ void main() {
       await tester.enterText(find.byType(TextField).first, repoUrl);
       await tester.tap(find.text('Add Repo URL'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('repo-plugin-select-confirm')));
+      await tester.pumpAndSettle();
 
       final titleBox = tester.getSize(find.text('Alpha Movie'));
       expect(titleBox.width, greaterThan(60));
       expect(titleBox.height, lessThan(40));
+    },
+  );
+
+  testWidgets(
+    'selective plugin dialog skips downloading unchecked plugins on add',
+    (tester) async {
+      final downloadedUrls = <String>[];
+      adapter.handler = (options) async {
+        final u = options.uri.toString();
+        if (u == repoUrl) {
+          return _jsonResponse(buildMultiTypeManifest());
+        }
+        downloadedUrls.add(u);
+        return _textResponse('module.exports = {};');
+      };
+
+      await tester.pumpWidget(buildTestApp());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Repositories'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, repoUrl);
+      await tester.tap(find.text('Add Repo URL'));
+      await tester.pumpAndSettle();
+
+      // Uncheck Beta Comic before confirming.
+      await tester.tap(find.text('Beta Comic'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('repo-plugin-select-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(
+        downloadedUrls,
+        isNot(contains('https://example.com/plugins/beta_comic.js')),
+      );
+      expect(
+        downloadedUrls,
+        contains('https://example.com/plugins/alpha_movie.js'),
+      );
+
+      final beta = await (db.select(db.pluginsCache)
+            ..where((t) => t.pluginId.equals('beta-comic')))
+          .getSingle();
+      expect(beta.enabled, isFalse);
+      expect(beta.scriptPayload, isEmpty);
     },
   );
 }
