@@ -8,16 +8,24 @@ When bumping versions or building release artifacts, **always** follow these rul
    - Update `version: <X.Y.Z>+<build>` in `pubspec.yaml`.
    - Keep the fallback `currentVersion = '<X.Y.Z>'` in `lib/app/providers.dart` (`appUpdateCheckProvider`) in sync with `pubspec.yaml`.
 
-2. **Rename Release Artifacts by Version**:
+2. **Rename Release Artifacts by Version (Universal + Split-per-ABI)**:
    - Never leave or upload release binaries with generic names like `app-release.apk`.
-   - After running `flutter build apk --release`, copy/rename the APK using the `<X.Y.Z>` version from `pubspec.yaml`:
-     - Source: `build/app/outputs/flutter-apk/app-release.apk`
-     - Renamed artifact: `build/app/outputs/flutter-apk/claw-media-v<X.Y.Z>.apk` (e.g. `claw-media-v1.0.1.apk`).
-   - When creating a GitHub Release via `gh`, use tag `v<X.Y.Z>` and attach the versioned filename:
+   - Always build **both** the universal APK (for backward compatibility with `<= v1.0.20` and manual installs) and split-per-ABI APKs (`arm64-v8a`, `armeabi-v7a`), then copy/rename all 3 using `<X.Y.Z>` from `pubspec.yaml`:
+     - Universal: `build/app/outputs/flutter-apk/app-release.apk` → `build/app/outputs/flutter-apk/claw-media-v<X.Y.Z>.apk`
+     - `arm64-v8a`: `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` → `build/app/outputs/flutter-apk/claw-media-v<X.Y.Z>-arm64-v8a.apk`
+     - `armeabi-v7a`: `build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk` → `build/app/outputs/flutter-apk/claw-media-v<X.Y.Z>-armeabi-v7a.apk`
+   - When creating a GitHub Release via `gh`, use tag `v<X.Y.Z>` and attach all 3 versioned filenames:
      ```bash
      VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+     flutter build apk --release
      cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/claw-media-v${VERSION}.apk"
-     gh release create "v${VERSION}" "build/app/outputs/flutter-apk/claw-media-v${VERSION}.apk" \
+     flutter build apk --release --split-per-abi
+     cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "build/app/outputs/flutter-apk/claw-media-v${VERSION}-arm64-v8a.apk"
+     cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "build/app/outputs/flutter-apk/claw-media-v${VERSION}-armeabi-v7a.apk"
+     gh release create "v${VERSION}" \
+       "build/app/outputs/flutter-apk/claw-media-v${VERSION}.apk" \
+       "build/app/outputs/flutter-apk/claw-media-v${VERSION}-arm64-v8a.apk" \
+       "build/app/outputs/flutter-apk/claw-media-v${VERSION}-armeabi-v7a.apk" \
        --title "Claw Media v${VERSION}"
      ```
 
@@ -25,12 +33,12 @@ When bumping versions or building release artifacts, **always** follow these rul
 
 - **`app_config.json` location**: Keep `app_config.json` on the app development branch (`feat/claw-media-v1`), **not** on the `sources` branch (`sources` is strictly for hosted media plugins/manifests).
 - **Default config URL**: `defaultAppConfigUrl` in `lib/app/providers.dart` points to `https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/feat/claw-media-v1/app_config.json` (overridable via `--dart-define=APP_CONFIG_URL=...` or `.env`).
-- **Never advertise an unreleased version**: `appUpdate.latestVersion` in `app_config.json` must **only** be updated **after** the corresponding `v<X.Y.Z>` GitHub Release and `claw-media-v<X.Y.Z>.apk` asset are published.
+- **Never advertise an unreleased version**: `appUpdate.latestVersion` in `app_config.json` must **only** be updated **after** the corresponding `v<X.Y.Z>` GitHub Release and all 3 versioned APK assets are published.
 - **Release workflow order**:
-  1. Bump `pubspec.yaml` (`version: <X.Y.Z>+<build>`) and `currentVersion` fallback in `lib/app/providers.dart`, then commit & push.
-  2. Build and rename the APK to `build/app/outputs/flutter-apk/claw-media-v<X.Y.Z>.apk`.
-  3. Publish GitHub Release `v<X.Y.Z>` with `claw-media-v<X.Y.Z>.apk` attached.
-  4. Update `app_config.json` (`latestVersion`, `changelog`, `downloads.android` / `downloads.androidTv` pointing to the published release asset URL) and push to `feat/claw-media-v1`.
+  1. Bump `pubspec.yaml` (`version: <X.Y.Z>+<build>`) and `fallbackAppVersion` in `lib/app/providers.dart`, then commit & push.
+  2. Build and rename all 3 APKs (`claw-media-v<X.Y.Z>.apk`, `claw-media-v<X.Y.Z>-arm64-v8a.apk`, `claw-media-v<X.Y.Z>-armeabi-v7a.apk`).
+  3. Publish GitHub Release `v<X.Y.Z>` with all 3 APKs attached.
+  4. Update `app_config.json` (`latestVersion`, `changelog`, and all 6 `downloads` keys: `android`, `androidTv` pointing to universal APK; `android_arm64-v8a`, `androidTv_arm64-v8a` pointing to `arm64-v8a` APK; `android_armeabi-v7a`, `androidTv_armeabi-v7a` pointing to `armeabi-v7a` APK) and push to `feat/claw-media-v1`.
 - **Rollback rule**: If a release is deleted or version is reverted, always revert `app_config.json` (`latestVersion` and `downloads`) to match the actual latest published version.
 
 ## Verification Commands
