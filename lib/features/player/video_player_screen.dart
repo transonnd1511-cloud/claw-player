@@ -211,6 +211,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   Timer? _autoNextTimer;
   Timer? _hudTimer;
   Timer? _stallTimer;
+  Timer? _sleepTimer;
+  Duration? _sleepRemaining;
+  bool _sleepAfterCurrentEpisode = false;
+  bool _sleepTimerStopAndExit = false;
 
   late List<StreamSource> _streams;
   late List<Episode> _episodes;
@@ -461,7 +465,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         player.stream.completed.listen((completed) {
           if (!mounted) return;
           if (completed) {
-            _maybeStartAutoNext();
+            if (_sleepAfterCurrentEpisode) {
+              unawaited(_executeSleepTimerAction());
+            } else {
+              _maybeStartAutoNext();
+            }
           } else {
             _cancelAutoNext();
           }
@@ -1595,6 +1603,174 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     _showHud(next ? 'Fullscreen' : 'Exit Fullscreen');
   }
 
+  void _cancelSleepTimer({bool showHud = true}) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    setState(() {
+      _sleepRemaining = null;
+      _sleepAfterCurrentEpisode = false;
+    });
+    if (showHud) {
+      _showHud('Đã tắt hẹn giờ');
+    }
+  }
+
+  void _startSleepTimer(Duration duration, {required bool stopAndExit}) {
+    _sleepTimer?.cancel();
+    setState(() {
+      _sleepTimerStopAndExit = stopAndExit;
+      _sleepAfterCurrentEpisode = false;
+      _sleepRemaining = duration;
+    });
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || _sleepRemaining == null) return;
+      final remaining = _sleepRemaining! - const Duration(seconds: 1);
+      if (remaining <= Duration.zero) {
+        unawaited(_executeSleepTimerAction());
+      } else {
+        setState(() => _sleepRemaining = remaining);
+      }
+    });
+    final actionText = stopAndExit ? 'tắt trình phát' : 'tạm dừng';
+    _showHud('Hẹn giờ $actionText sau ${duration.inMinutes} phút');
+  }
+
+  void _startSleepAfterEpisode({required bool stopAndExit}) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    setState(() {
+      _sleepTimerStopAndExit = stopAndExit;
+      _sleepRemaining = null;
+      _sleepAfterCurrentEpisode = true;
+    });
+    final actionText = stopAndExit ? 'tắt trình phát' : 'tạm dừng';
+    _showHud('Sẽ $actionText khi hết tập/chương hiện tại');
+  }
+
+  Future<void> _executeSleepTimerAction() async {
+    final shouldStopAndExit = _sleepTimerStopAndExit;
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    if (mounted) {
+      setState(() {
+        _sleepRemaining = null;
+        _sleepAfterCurrentEpisode = false;
+      });
+    }
+    _cancelAutoNext();
+    await _player?.pause();
+    _syncMediaSession(force: true);
+    unawaited(_saveHistory());
+    if (shouldStopAndExit) {
+      unawaited(DeviceControl.stopMediaSession());
+      if (mounted) {
+        unawaited(Navigator.of(context).maybePop());
+      }
+    } else if (mounted) {
+      _showHud('Đã tạm dừng theo hẹn giờ ngủ');
+    }
+  }
+
+  bool get _hasActiveSleepTimer =>
+      _sleepAfterCurrentEpisode || _sleepRemaining != null;
+
+  String _sleepTimerButtonLabel() {
+    if (_sleepAfterCurrentEpisode) return 'Hết tập';
+    final remaining = _sleepRemaining;
+    if (remaining == null) return 'Hẹn giờ';
+    return _formatDuration(remaining);
+  }
+
+  Future<void> _showSleepTimerSheet() async {
+    _osdTimer?.cancel();
+    var stopAndExit = _sleepTimerStopAndExit;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            const presets = <int>[15, 30, 45, 60, 90];
+            return SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Hẹn giờ tắt / tạm dừng',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 10),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment<bool>(
+                          value: false,
+                          icon: Icon(Icons.pause_circle_outline),
+                          label: Text('Tạm dừng'),
+                        ),
+                        ButtonSegment<bool>(
+                          value: true,
+                          icon: Icon(Icons.power_settings_new),
+                          label: Text('Tắt hẳn'),
+                        ),
+                      ],
+                      selected: <bool>{stopAndExit},
+                      onSelectionChanged: (selection) {
+                        if (selection.isEmpty) return;
+                        setSheetState(() => stopAndExit = selection.first);
+                        setState(() => _sleepTimerStopAndExit = stopAndExit);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    for (final minutes in presets)
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.timer_outlined),
+                        title: Text('$minutes phút'),
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          _startSleepTimer(
+                            Duration(minutes: minutes),
+                            stopAndExit: stopAndExit,
+                          );
+                        },
+                      ),
+                    if (!_isIptv)
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.skip_next_outlined),
+                        title: const Text('Hết tập / chương hiện tại'),
+                        trailing: _sleepAfterCurrentEpisode
+                            ? const Icon(Icons.check)
+                            : null,
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          _startSleepAfterEpisode(stopAndExit: stopAndExit);
+                        },
+                      ),
+                    if (_hasActiveSleepTimer)
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.timer_off_outlined),
+                        title: const Text('Tắt hẹn giờ'),
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          _cancelSleepTimer();
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    _scheduleOsdHide();
+  }
+
   Future<void> _initPipSupport() async {
     final supported = await DeviceControl.isPipSupported();
     if (!mounted) return;
@@ -1677,6 +1853,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     _autoNextTimer?.cancel();
     _hudTimer?.cancel();
     _stallTimer?.cancel();
+    _sleepTimer?.cancel();
     _seekDebounceTimer?.cancel();
     for (final sub in _subscriptions) {
       sub.cancel();
@@ -2814,6 +2991,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                 onPressed: _showSpeedSelector,
                                 icon: const Icon(Icons.speed, size: 18),
                                 label: Text('${_playbackSpeed}x'),
+                              ),
+                            if (_isAudioOnly ||
+                                ref.watch(playerBackgroundAudioProvider))
+                              OutlinedButton.icon(
+                                key: const Key('player-sleep-timer-button'),
+                                onPressed: _showSleepTimerSheet,
+                                icon: Icon(
+                                  _hasActiveSleepTimer
+                                      ? Icons.bedtime
+                                      : Icons.bedtime_outlined,
+                                  size: 18,
+                                ),
+                                label: Text(_sleepTimerButtonLabel()),
                               ),
                             if (!_isAudioOnly)
                               OutlinedButton.icon(

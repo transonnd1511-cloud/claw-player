@@ -84,6 +84,9 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
   String? _playbackError;
   bool _showPlayPauseFeedback = false;
   Timer? _feedbackTimer;
+  String? _seekIndicatorText;
+  Timer? _seekIndicatorTimer;
+  Offset? _doubleTapDownPosition;
 
   List<StreamSource> _activeStreams = const [];
   int _activeStreamIndex = 0;
@@ -212,6 +215,7 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _feedbackTimer?.cancel();
+    _seekIndicatorTimer?.cancel();
     for (final sub in _subscriptions) {
       unawaited(sub.cancel());
     }
@@ -502,6 +506,20 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
         : (rawTarget > _duration ? _duration : rawTarget);
     setState(() => _position = target);
     unawaited(player.seek(target));
+  }
+
+  void _triggerSeekWithFeedback(Duration offset) {
+    if (_player == null || _duration <= Duration.zero) return;
+    _seekRelative(offset);
+    _seekIndicatorTimer?.cancel();
+    final seconds = offset.inSeconds;
+    setState(() {
+      _seekIndicatorText = seconds < 0 ? '${seconds}s' : '+${seconds}s';
+    });
+    _seekIndicatorTimer = Timer(const Duration(milliseconds: 700), () {
+      if (!mounted) return;
+      setState(() => _seekIndicatorText = null);
+    });
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
@@ -935,30 +953,51 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
         ? currentSeconds.clamp(0.0, durationSeconds)
         : 0.0;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: isActive ? _togglePlayPause : null,
-      onLongPressStart: isActive ? (_) => _startSpeedBoost() : null,
-      onLongPressEnd: isActive ? (_) => _endSpeedBoost() : null,
-      onLongPressCancel: isActive ? _endSpeedBoost : null,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (item.posterUrl != null && item.posterUrl!.isNotEmpty)
-            MediaPosterImage(
-              posterUrl: item.posterUrl,
-              fallbackIcon: Icons.smart_display_outlined,
-              headers: item.posterHeaders,
-              borderRadius: BorderRadius.zero,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: isActive ? _togglePlayPause : null,
+            onDoubleTapDown: isActive
+                ? (details) => _doubleTapDownPosition = details.localPosition
+                : null,
+            onDoubleTap: isActive
+                ? () {
+                    final width = MediaQuery.sizeOf(context).width;
+                    final tapX = _doubleTapDownPosition?.dx ?? width * 0.5;
+                    final offset = tapX < width * 0.5
+                        ? const Duration(seconds: -10)
+                        : const Duration(seconds: 10);
+                    _triggerSeekWithFeedback(offset);
+                  }
+                : null,
+            onLongPressStart: isActive ? (_) => _startSpeedBoost() : null,
+            onLongPressEnd: isActive ? (_) => _endSpeedBoost() : null,
+            onLongPressCancel: isActive ? _endSpeedBoost : null,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (item.posterUrl != null && item.posterUrl!.isNotEmpty)
+                  MediaPosterImage(
+                    posterUrl: item.posterUrl,
+                    fallbackIcon: Icons.smart_display_outlined,
+                    headers: item.posterHeaders,
+                    borderRadius: BorderRadius.zero,
+                  ),
+                if (isActive && controller != null && _playbackError == null)
+                  SizedBox.expand(
+                    child: mkv.Video(
+                      controller: controller,
+                      fit: _isExpandedFit ? BoxFit.cover : BoxFit.contain,
+                      controls: mkv.NoVideoControls,
+                    ),
+                  ),
+              ],
             ),
-          if (isActive && controller != null && _playbackError == null)
-            SizedBox.expand(
-              child: mkv.Video(
-                controller: controller,
-                fit: _isExpandedFit ? BoxFit.cover : BoxFit.contain,
-                controls: mkv.NoVideoControls,
-              ),
-            ),
+          ),
+        ),
           // Subtle bottom gradient for readability
           const Positioned(
             left: 0,
@@ -1012,6 +1051,41 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
                       ),
                     ],
                   ),
+                ),
+              ),
+            ),
+          if (isActive && _seekIndicatorText != null)
+            Center(
+              child: Container(
+                key: const Key('short-feed-seek-feedback-pill'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black87,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _seekIndicatorText!.startsWith('-')
+                          ? Icons.replay_10
+                          : Icons.forward_10,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _seekIndicatorText!,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1161,6 +1235,24 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
                     const SizedBox(height: 8),
                     Row(
                       children: [
+                        IconButton(
+                          key: const Key('short-feed-rewind-10s-button'),
+                          tooltip: 'Tua lùi 10s',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _triggerSeekWithFeedback(
+                            const Duration(seconds: -10),
+                          ),
+                          icon: const Icon(
+                            Icons.replay_10,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                        ),
                         Expanded(
                           child: SliderTheme(
                             data: SliderTheme.of(context).copyWith(
@@ -1216,7 +1308,6 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
             ),
           ),
         ],
-      ),
     );
   }
 }

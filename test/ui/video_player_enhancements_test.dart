@@ -75,6 +75,7 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
   final List<double> volumes = [];
   final List<mk.SubtitleTrack> subtitleTracks = [];
   bool playing = false;
+  int pauseCalls = 0;
 
   @override
   Future<void> open(mk.Playable playable, {bool play = true}) async {
@@ -94,8 +95,19 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
   @override
   Future<void> playOrPause() async {
     playing = !playing;
+    if (!playing) {
+      pauseCalls++;
+    }
     state = state.copyWith(playing: playing);
     playingController.add(playing);
+  }
+
+  @override
+  Future<void> pause() async {
+    pauseCalls++;
+    playing = false;
+    state = state.copyWith(playing: false);
+    playingController.add(false);
   }
 
   @override
@@ -873,6 +885,47 @@ Second line
       await tester.drag(volumeSlider, const Offset(-40, 0));
       await tester.pump();
       expect(fakePlatform.volumes.last, lessThan(100.0));
+    },
+  );
+
+  testWidgets(
+    'audio-only player shows sleep timer sheet and pauses playback when timer expires',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      final audioStream = StreamSource.fromJson({
+        'url': 'https://cdn.example.com/audiobook.mp3',
+        'quality': 'MP3',
+        'type': 'audio',
+      });
+
+      await tester.pumpWidget(
+        buildPlayer(
+          fakePlatform,
+          streams: [audioStream],
+        ),
+      );
+      await tester.pump();
+
+      final sleepBtn = find.byKey(const Key('player-sleep-timer-button'));
+      expect(sleepBtn, findsOneWidget);
+      expect(find.text('Hẹn giờ'), findsOneWidget);
+
+      await tester.tap(sleepBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hẹn giờ tắt / tạm dừng'), findsOneWidget);
+      expect(find.text('Tạm dừng'), findsOneWidget);
+      expect(find.text('Tắt hẳn'), findsOneWidget);
+      expect(find.text('15 phút'), findsOneWidget);
+
+      await tester.tap(find.text('15 phút'));
+      await tester.pump();
+
+      final initialPauseCount = fakePlatform.pauseCalls;
+      await tester.pump(const Duration(minutes: 15, seconds: 1));
+      await tester.pump();
+
+      expect(fakePlatform.pauseCalls, greaterThan(initialPauseCount));
     },
   );
 }

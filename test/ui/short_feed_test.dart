@@ -73,6 +73,7 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
 
   final List<mk.Media> openedMedia = [];
   final List<double> rates = [];
+  final List<Duration> seeks = [];
 
   @override
   Future<void> open(mk.Playable playable, {bool play = true}) async {
@@ -86,6 +87,16 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
     playingController.add(play);
     durationController.add(const Duration(minutes: 2));
     completedController.add(false);
+  }
+
+  void emitDuration(Duration duration) {
+    state = state.copyWith(duration: duration);
+    durationController.add(duration);
+  }
+
+  void emitPosition(Duration position) {
+    state = state.copyWith(position: position);
+    positionController.add(position);
   }
 
   @override
@@ -114,6 +125,7 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
 
   @override
   Future<void> seek(Duration duration) async {
+    seeks.add(duration);
     state = state.copyWith(position: duration);
     positionController.add(duration);
   }
@@ -288,5 +300,54 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('open-short-feed-button')), findsOneWidget);
+  });
+
+  testWidgets('rewind 10s button seeks backward by 10 seconds', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = _FakeShortPluginRepository();
+    final fakePlatform = _FakePlatformPlayer();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          dioProvider.overrideWithValue(Dio()),
+          pluginRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: ShortFeedView(
+              pluginId: 'short-src',
+              pluginName: 'Short Src',
+              playerFactory: () => mk.Player(platformPlayer: fakePlatform),
+              videoControllerFactory: (_) => null,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump();
+
+    fakePlatform.emitDuration(const Duration(seconds: 60));
+    fakePlatform.emitPosition(const Duration(seconds: 25));
+    await tester.pump();
+
+    final rewindBtn = find.byKey(const Key('short-feed-rewind-10s-button'));
+    expect(rewindBtn, findsOneWidget);
+
+    await tester.tap(rewindBtn);
+    await tester.pump();
+
+    expect(fakePlatform.seeks, contains(const Duration(seconds: 15)));
+    expect(
+      find.byKey(const Key('short-feed-seek-feedback-pill')),
+      findsOneWidget,
+    );
+    expect(find.text('-10s'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 800));
   });
 }
