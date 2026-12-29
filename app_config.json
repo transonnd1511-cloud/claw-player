@@ -1,12 +1,16 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.20",
+    "latestVersion": "1.0.21",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Thêm tính năng Sách nói (Audiobook) hỗ trợ phát nền & tải offline, repo 1234 (Dilib, RadioSách, Sách Nói Việt Nam), thu gọn giao diện danh sách nguồn và cho phép chọn nguồn nạp khi thêm repo.",
+    "changelog": "Hỗ trợ chọn 1 trong 3 bản tải về theo ABI (arm64-v8a, armeabi-v7a, Universal) & ghi nhớ lựa chọn, tua lùi 10s ở Short, hẹn giờ tắt/tạm dừng cho audio nền và nâng cấp giao diện Mobile/Android TV.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.20/claw-media-v1.0.20.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.20/claw-media-v1.0.20.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.21/claw-media-v1.0.21.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.21/claw-media-v1.0.21.apk",
+      "android_arm64-v8a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.21/claw-media-v1.0.21-arm64-v8a.apk",
+      "android_armeabi-v7a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.21/claw-media-v1.0.21-armeabi-v7a.apk",
+      "androidTv_arm64-v8a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.21/claw-media-v1.0.21-arm64-v8a.apk",
+      "androidTv_armeabi-v7a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.21/claw-media-v1.0.21-armeabi-v7a.apk"
     }
   }
 }
