@@ -97,6 +97,9 @@ class _TvFocusCardState extends State<TvFocusCard> {
           curve: Curves.easeOutCubic,
           decoration: BoxDecoration(
             borderRadius: widget.borderRadius,
+            color: _isFocused && isTv
+                ? const Color(0xFF1E293B).withValues(alpha: 0.6)
+                : null,
             border: Border.all(
               color: _isFocused ? primaryColor : Colors.transparent,
               width: borderWidth,
@@ -104,7 +107,8 @@ class _TvFocusCardState extends State<TvFocusCard> {
             boxShadow: _isFocused
                 ? [
                     BoxShadow(
-                      color: colorScheme.primary.withValues(alpha: 0.42),
+                      color: colorScheme.primary
+                          .withValues(alpha: isTv ? 0.55 : 0.42),
                       blurRadius: 12,
                       spreadRadius: 1,
                     ),

@@ -8,6 +8,7 @@ import 'package:claw_media/features/player/embed_webview_player.dart';
 import 'package:claw_media/features/player/player_episodes_sheet.dart';
 import 'package:claw_media/features/player/player_source_switch_sheet.dart';
 import 'package:claw_media/features/player/subtitle_parser.dart';
+import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -1683,91 +1684,120 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
 
   Future<void> _showSleepTimerSheet() async {
     _osdTimer?.cancel();
+    final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
     var stopAndExit = _sleepTimerStopAndExit;
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            const presets = <int>[15, 30, 45, 60, 90];
-            return SafeArea(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Hẹn giờ tắt / tạm dừng',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 10),
-                    SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment<bool>(
-                          value: false,
-                          icon: Icon(Icons.pause_circle_outline),
-                          label: Text('Tạm dừng'),
-                        ),
-                        ButtonSegment<bool>(
-                          value: true,
-                          icon: Icon(Icons.power_settings_new),
-                          label: Text('Tắt hẳn'),
-                        ),
-                      ],
-                      selected: <bool>{stopAndExit},
-                      onSelectionChanged: (selection) {
-                        if (selection.isEmpty) return;
-                        setSheetState(() => stopAndExit = selection.first);
-                        setState(() => _sleepTimerStopAndExit = stopAndExit);
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    for (final minutes in presets)
-                      ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.timer_outlined),
-                        title: Text('$minutes phút'),
-                        onTap: () {
-                          Navigator.of(sheetContext).pop();
-                          _startSleepTimer(
-                            Duration(minutes: minutes),
-                            stopAndExit: stopAndExit,
-                          );
-                        },
-                      ),
-                    if (!_isIptv)
-                      ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.skip_next_outlined),
-                        title: const Text('Hết tập / chương hiện tại'),
-                        trailing: _sleepAfterCurrentEpisode
-                            ? const Icon(Icons.check)
-                            : null,
-                        onTap: () {
-                          Navigator.of(sheetContext).pop();
-                          _startSleepAfterEpisode(stopAndExit: stopAndExit);
-                        },
-                      ),
-                    if (_hasActiveSleepTimer)
-                      ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.timer_off_outlined),
-                        title: const Text('Tắt hẹn giờ'),
-                        onTap: () {
-                          Navigator.of(sheetContext).pop();
-                          _cancelSleepTimer();
-                        },
-                      ),
-                  ],
-                ),
+
+    Widget buildSheetContent(
+      BuildContext sheetContext,
+      void Function(void Function()) setSheetState,
+    ) {
+      const presets = <int>[15, 30, 45, 60, 90];
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Hẹn giờ tắt / tạm dừng',
+            style: Theme.of(sheetContext).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 10),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment<bool>(
+                value: false,
+                icon: Icon(Icons.pause_circle_outline),
+                label: Text('Tạm dừng'),
               ),
-            );
-          },
-        );
-      },
-    );
+              ButtonSegment<bool>(
+                value: true,
+                icon: Icon(Icons.power_settings_new),
+                label: Text('Tắt hẳn'),
+              ),
+            ],
+            selected: <bool>{stopAndExit},
+            onSelectionChanged: (selection) {
+              if (selection.isEmpty) return;
+              setSheetState(() => stopAndExit = selection.first);
+              setState(() => _sleepTimerStopAndExit = stopAndExit);
+            },
+          ),
+          const SizedBox(height: 12),
+          for (final minutes in presets)
+            ListTile(
+              dense: !isTv,
+              leading: const Icon(Icons.timer_outlined),
+              title: Text('$minutes phút'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                _startSleepTimer(
+                  Duration(minutes: minutes),
+                  stopAndExit: stopAndExit,
+                );
+              },
+            ),
+          if (!_isIptv)
+            ListTile(
+              dense: !isTv,
+              leading: const Icon(Icons.skip_next_outlined),
+              title: const Text('Hết tập / chương hiện tại'),
+              trailing:
+                  _sleepAfterCurrentEpisode ? const Icon(Icons.check) : null,
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                _startSleepAfterEpisode(stopAndExit: stopAndExit);
+              },
+            ),
+          if (_hasActiveSleepTimer)
+            ListTile(
+              dense: !isTv,
+              leading: const Icon(Icons.timer_off_outlined),
+              title: const Text('Tắt hẹn giờ'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                _cancelSleepTimer();
+              },
+            ),
+        ],
+      );
+    }
+
+    if (isTv) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (context, setSheetState) {
+              return Dialog(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: buildSheetContent(dialogContext, setSheetState),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+    } else {
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheetContext) {
+          return StatefulBuilder(
+            builder: (context, setSheetState) {
+              return SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  child: buildSheetContent(sheetContext, setSheetState),
+                ),
+              );
+            },
+          );
+        },
+      );
+    }
     _scheduleOsdHide();
   }
 
@@ -2247,19 +2277,21 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
 
   Widget _buildAudioSurface(BuildContext context) {
     final theme = Theme.of(context);
+    final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
+    final coverSize = isTv ? 220.0 : 188.0;
     final posterUrl = widget.posterUrl?.trim();
     final hasPoster = posterUrl != null && posterUrl.isNotEmpty;
 
     return Container(
       key: const Key('audio-player-surface'),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: const Alignment(0, -0.25),
+          radius: 1.05,
           colors: [
-            Color(0xFF0B0F17),
-            Color(0xFF111C2E),
-            Color(0xFF0B0F17),
+            theme.colorScheme.primary.withValues(alpha: 0.16),
+            const Color(0xFF0E1522),
+            const Color(0xFF080B10),
           ],
         ),
       ),
@@ -2270,15 +2302,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 176,
-                height: 176,
+                width: coverSize,
+                height: coverSize,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(20),
                   color: const Color(0xFF162235),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    width: 1,
+                  ),
                   boxShadow: [
                     BoxShadow(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.22),
-                      blurRadius: 28,
+                      color: theme.colorScheme.primary.withValues(alpha: 0.28),
+                      blurRadius: 34,
                       spreadRadius: 2,
                     ),
                   ],

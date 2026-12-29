@@ -626,9 +626,10 @@ class MediaPosterCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
     return TvFocusCard(
       autofocus: autofocus,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(12),
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -640,13 +641,13 @@ class MediaPosterCard extends StatelessWidget {
               fallbackIcon: fallbackIcon,
               rating: rating,
               badge: badge,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(12),
               showPlayOverlay: showPlayOverlay,
               progress: progress,
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(2, 6, 2, 2),
+            padding: const EdgeInsets.fromLTRB(4, 7, 4, 2),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -655,8 +656,8 @@ class MediaPosterCard extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 12,
-                    height: 1.22,
+                    fontSize: isTv ? 14 : 12.5,
+                    height: 1.24,
                     fontWeight: FontWeight.w600,
                     color: theme.colorScheme.onSurface,
                   ),
@@ -668,7 +669,7 @@ class MediaPosterCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 10.5,
+                      fontSize: isTv ? 12 : 11,
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
