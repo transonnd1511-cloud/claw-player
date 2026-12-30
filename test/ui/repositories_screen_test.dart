@@ -461,10 +461,10 @@ void main() {
   );
 
   testWidgets(
-    'entering 7890 resolves to extended sources branch source_repo_2.json URL',
+    'entering 7890 resolves to extended sources-extended branch source_repo_2.json URL',
     (tester) async {
       const extendedUrl =
-          'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo_2.json';
+          'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/source_repo_2.json';
 
       adapter.handler = (options) async {
         switch (options.uri.toString()) {

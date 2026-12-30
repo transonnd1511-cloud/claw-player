@@ -24,7 +24,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   static const String defaultSourceRepoUrl =
       'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo.json';
   static const String extendedSourceRepoUrl =
-      'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo_2.json';
+      'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/source_repo_2.json';
   static const String audiobookSourceRepoUrl =
       'https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo_3.json';
 
