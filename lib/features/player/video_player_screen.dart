@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/platform/device_control.dart';
+import 'package:claw_media/core/player/android_mpv_config.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/player/embed_webview_player.dart';
@@ -408,6 +409,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
             );
       _player = player;
       _videoController = controller;
+      unawaited(configureAndroidMpvPlayer(player));
 
       _subscriptions.add(
         player.stream.playing.listen((playing) {

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/player/android_mpv_config.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/media_poster_image.dart';
@@ -164,6 +165,13 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
 
       _player = player;
       _videoController = controller;
+      unawaited(
+        configureAndroidMpvPlayer(
+          player,
+          cacheSecs: 15,
+          demuxerMaxBytes: '24MiB',
+        ),
+      );
 
       _subscriptions.add(
         player.stream.playing.listen((playing) {
