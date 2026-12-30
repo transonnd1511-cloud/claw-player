@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/repo_manager/repo_manager_service.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/core/storage/app_preferences.dart';
 import 'package:claw_media/features/repositories/repositories_screen.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -59,6 +61,20 @@ ResponseBody _textResponse(
       Headers.contentTypeHeader: ['text/plain'],
     },
   );
+}
+
+class _InMemoryAppPreferences extends AppPreferences {
+  final Map<String, List<String>> _stringLists = {};
+
+  @override
+  Future<List<String>> readStringListSetting(String key) async {
+    return List<String>.from(_stringLists[key] ?? const []);
+  }
+
+  @override
+  Future<void> writeStringListSetting(String key, List<String> value) async {
+    _stringLists[key] = List<String>.from(value);
+  }
 }
 
 void main() {
@@ -643,6 +659,95 @@ void main() {
           .getSingle();
       expect(beta.enabled, isFalse);
       expect(beta.scriptPayload, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'reorders repositories via Sắp xếp controls and persists order',
+    (tester) async {
+      final prefs = _InMemoryAppPreferences();
+      final service = RepoManagerService(db, dio, prefs);
+
+      const urlA = 'https://example.com/a.json';
+      const urlB = 'https://example.com/b.json';
+
+      adapter.handler = (options) async {
+        switch (options.uri.toString()) {
+          case urlA:
+            return _jsonResponse({
+              'schemaVersion': 1,
+              'repoId': 'repo-a',
+              'repoName': 'Alpha Repo',
+              'plugins': [
+                {
+                  'id': 'alpha-movie',
+                  'name': 'Alpha Movie',
+                  'type': 'movie',
+                  'version': '1.0.0',
+                  'format': 'js',
+                  'entryUrl': 'https://example.com/a.js',
+                },
+              ],
+            });
+          case urlB:
+            return _jsonResponse({
+              'schemaVersion': 1,
+              'repoId': 'repo-b',
+              'repoName': 'Beta Repo',
+              'plugins': [
+                {
+                  'id': 'beta-movie',
+                  'name': 'Beta Movie',
+                  'type': 'movie',
+                  'version': '1.0.0',
+                  'format': 'js',
+                  'entryUrl': 'https://example.com/b.js',
+                },
+              ],
+            });
+          default:
+            return _textResponse('module.exports = {};');
+        }
+      };
+
+      await tester.runAsync(() async {
+        await service.addRepository(urlA);
+        await service.addRepository(urlB);
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            dioProvider.overrideWithValue(dio),
+            appPreferencesProvider.overrideWithValue(prefs),
+          ],
+          child: const MaterialApp(home: RepositoriesScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Repositories'));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getTopLeft(find.text('Alpha Repo')).dy,
+        lessThan(tester.getTopLeft(find.text('Beta Repo')).dy),
+      );
+
+      await tester.tap(find.byKey(const Key('repo-reorder-toggle-button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('repo-move-up-$urlB')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getTopLeft(find.text('Beta Repo')).dy,
+        lessThan(tester.getTopLeft(find.text('Alpha Repo')).dy),
+      );
+      final savedOrder =
+          await prefs.readStringListSetting(AppPreferences.keyRepoOrder);
+      expect(savedOrder, [urlB, urlA]);
     },
   );
 }

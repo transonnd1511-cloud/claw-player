@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/core/storage/app_preferences.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -9,10 +10,11 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 /// Manages source repositories, ETag-cached manifest synchronization, cached
 /// plugin payloads, and per-plugin config overrides.
 class RepoManagerService {
-  RepoManagerService(this._db, this._dio);
+  RepoManagerService(this._db, this._dio, [this._preferences]);
 
   final AppDatabase _db;
   final Dio _dio;
+  final AppPreferences? _preferences;
 
   /// Fetches and parses a repository manifest at [url] without downloading
   /// individual plugin payloads yet.
@@ -204,12 +206,18 @@ class RepoManagerService {
   }
 
   /// Deletes the repository at [url] and all of its cached plugins.
-  Future<void> removeRepository(String url) {
-    return _db.transaction(() async {
+  Future<void> removeRepository(String url) async {
+    await _db.transaction(() async {
       await (_db.delete(_db.pluginsCache)..where((t) => t.repoUrl.equals(url)))
           .go();
       await (_db.delete(_db.repositories)..where((t) => t.url.equals(url))).go();
     });
+    final savedOrder = await _readRepoOrder();
+    if (savedOrder.contains(url)) {
+      await saveRepositoryOrder(
+        savedOrder.where((entry) => entry != url).toList(),
+      );
+    }
   }
 
   /// Enables or disables the repository at [url].
@@ -252,11 +260,55 @@ class RepoManagerService {
     );
   }
 
-  /// Lists all registered repositories ordered by name.
-  Future<List<Repository>> listRepositories() {
-    return (_db.select(_db.repositories)
+  Future<List<String>> _readRepoOrder() async {
+    return await _preferences?.readStringListSetting(AppPreferences.keyRepoOrder) ??
+        const <String>[];
+  }
+
+  /// Persists the preferred display order of repository URLs.
+  Future<void> saveRepositoryOrder(List<String> orderedUrls) async {
+    final seen = <String>{};
+    final deduped = [
+      for (final url in orderedUrls)
+        if (url.isNotEmpty && seen.add(url)) url,
+    ];
+    await _preferences?.writeStringListSetting(
+      AppPreferences.keyRepoOrder,
+      deduped,
+    );
+  }
+
+  List<T> _sortByRepoOrder<T>(
+    List<T> items,
+    String Function(T) repoUrlOf,
+    List<String> savedOrder,
+  ) {
+    if (savedOrder.isEmpty || items.length < 2) {
+      return items;
+    }
+    final rankByUrl = <String, int>{
+      for (var i = 0; i < savedOrder.length; i++) savedOrder[i]: i,
+    };
+    final indexed = items.indexed.toList();
+    indexed.sort((a, b) {
+      final rankA = rankByUrl[repoUrlOf(a.$2)] ?? savedOrder.length;
+      final rankB = rankByUrl[repoUrlOf(b.$2)] ?? savedOrder.length;
+      if (rankA != rankB) {
+        return rankA.compareTo(rankB);
+      }
+      return a.$1.compareTo(b.$1);
+    });
+    return [for (final entry in indexed) entry.$2];
+  }
+
+  /// Lists all registered repositories ordered by saved preference, falling
+  /// back to alphabetical [Repository.repoName] order.
+  Future<List<Repository>> listRepositories() async {
+    final repos = await (_db.select(_db.repositories)
           ..orderBy([(t) => OrderingTerm.asc(t.repoName)]))
         .get();
+    final savedOrder = await _readRepoOrder();
+    return _sortByRepoOrder(repos, (r) => r.url, savedOrder);
   }
 
   /// Lists all cached plugins whose parent repository is enabled, optionally
@@ -280,7 +332,9 @@ class RepoManagerService {
       ..orderBy([OrderingTerm.asc(_db.pluginsCache.name)]);
 
     final rows = await query.get();
-    return rows.map((row) => row.readTable(_db.pluginsCache)).toList();
+    final plugins = rows.map((row) => row.readTable(_db.pluginsCache)).toList();
+    final savedOrder = await _readRepoOrder();
+    return _sortByRepoOrder(plugins, (p) => p.repoUrl, savedOrder);
   }
 
   /// Lists cached plugins whose parent repository and plugin entry are both
@@ -302,7 +356,9 @@ class RepoManagerService {
       ..orderBy([OrderingTerm.asc(_db.pluginsCache.name)]);
 
     final rows = await query.get();
-    return rows.map((row) => row.readTable(_db.pluginsCache)).toList();
+    final plugins = rows.map((row) => row.readTable(_db.pluginsCache)).toList();
+    final savedOrder = await _readRepoOrder();
+    return _sortByRepoOrder(plugins, (p) => p.repoUrl, savedOrder);
   }
 
   /// Looks up a cached plugin by [pluginId].

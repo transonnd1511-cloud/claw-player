@@ -33,6 +33,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   final Set<String> _syncingUrls = <String>{};
   String? _errorMessage;
   String? _selectedGroupFilter;
+  bool _isReorderingRepos = false;
 
   @override
   void dispose() {
@@ -47,6 +48,36 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     if (repoUrl != null) {
       ref.invalidate(repoPluginsProvider(repoUrl));
     }
+  }
+
+  Future<void> _reorderRepositories(
+    List<Repository> repos,
+    int oldIndex,
+    int targetIndex,
+  ) async {
+    if (targetIndex == oldIndex ||
+        oldIndex < 0 ||
+        oldIndex >= repos.length ||
+        targetIndex < 0 ||
+        targetIndex >= repos.length) {
+      return;
+    }
+    final ordered = List<Repository>.from(repos);
+    final moved = ordered.removeAt(oldIndex);
+    ordered.insert(targetIndex, moved);
+    await ref
+        .read(repoManagerProvider)
+        .saveRepositoryOrder([for (final r in ordered) r.url]);
+    _invalidatePluginProviders();
+  }
+
+  Future<void> _moveRepository(
+    List<Repository> repos,
+    int index,
+    int delta,
+  ) {
+    final targetIndex = index + delta;
+    return _reorderRepositories(repos, index, targetIndex);
   }
 
   Future<Set<String>?> _showPluginSelectionDialog(
@@ -702,22 +733,76 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                   );
                 }
 
-                return ListView.separated(
-                  itemCount: repos.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final repo = repos[index];
-                    return _RepositoryTile(
-                      repo: repo,
-                      isSyncing: _syncingUrls.contains(repo.url),
-                      onToggle: (value) => _toggleRepository(repo, value),
-                      onSync: () => _syncRepository(repo),
-                      onDelete: () => _deleteRepository(repo),
-                      onEditConfig: _showEditConfigDialog,
-                      onOpenPlayground: (pluginId) =>
-                          _openPlayground(pluginId: pluginId),
-                    );
-                  },
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (repos.length > 1)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          children: [
+                            Text(
+                              'Danh sách Repo (${repos.length})',
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const Spacer(),
+                            TextButton.icon(
+                              key: const Key('repo-reorder-toggle-button'),
+                              onPressed: () => setState(
+                                () => _isReorderingRepos = !_isReorderingRepos,
+                              ),
+                              icon: Icon(
+                                _isReorderingRepos
+                                    ? Icons.check_rounded
+                                    : Icons.swap_vert_rounded,
+                                size: 18,
+                              ),
+                              label: Text(
+                                _isReorderingRepos ? 'Xong' : 'Sắp xếp',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Expanded(
+                      child: ReorderableListView.builder(
+                        buildDefaultDragHandles: false,
+                        itemCount: repos.length,
+                        onReorderItem: (oldIndex, newIndex) =>
+                            _reorderRepositories(repos, oldIndex, newIndex),
+                        itemBuilder: (context, index) {
+                          final repo = repos[index];
+                          return Padding(
+                            key: ValueKey('repo-item-${repo.url}'),
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: _RepositoryTile(
+                              repo: repo,
+                              index: index,
+                              canReorder: repos.length > 1,
+                              showMoveButtons:
+                                  _isReorderingRepos && repos.length > 1,
+                              canMoveUp: index > 0,
+                              canMoveDown: index < repos.length - 1,
+                              onMoveUp: () =>
+                                  _moveRepository(repos, index, -1),
+                              onMoveDown: () =>
+                                  _moveRepository(repos, index, 1),
+                              isSyncing: _syncingUrls.contains(repo.url),
+                              onToggle: (value) =>
+                                  _toggleRepository(repo, value),
+                              onSync: () => _syncRepository(repo),
+                              onDelete: () => _deleteRepository(repo),
+                              onEditConfig: _showEditConfigDialog,
+                              onOpenPlayground: (pluginId) =>
+                                  _openPlayground(pluginId: pluginId),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 );
               },
             ),
@@ -908,6 +993,13 @@ class _ActiveSourceCard extends StatelessWidget {
 class _RepositoryTile extends ConsumerWidget {
   const _RepositoryTile({
     required this.repo,
+    required this.index,
+    required this.canReorder,
+    required this.showMoveButtons,
+    required this.canMoveUp,
+    required this.canMoveDown,
+    required this.onMoveUp,
+    required this.onMoveDown,
     required this.isSyncing,
     required this.onToggle,
     required this.onSync,
@@ -917,6 +1009,13 @@ class _RepositoryTile extends ConsumerWidget {
   });
 
   final Repository repo;
+  final int index;
+  final bool canReorder;
+  final bool showMoveButtons;
+  final bool canMoveUp;
+  final bool canMoveDown;
+  final VoidCallback onMoveUp;
+  final VoidCallback onMoveDown;
   final bool isSyncing;
   final ValueChanged<bool> onToggle;
   final VoidCallback onSync;
@@ -939,6 +1038,19 @@ class _RepositoryTile extends ConsumerWidget {
         dense: true,
         tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
         childrenPadding: EdgeInsets.zero,
+        leading: canReorder
+            ? ReorderableDragStartListener(
+                index: index,
+                child: Tooltip(
+                  message: 'Kéo để sắp xếp vị trí Repo',
+                  child: Icon(
+                    Icons.drag_indicator_rounded,
+                    size: 20,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              )
+            : null,
         title: Text(
           repo.repoName,
           style: theme.textTheme.titleSmall?.copyWith(
@@ -968,29 +1080,46 @@ class _RepositoryTile extends ConsumerWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Switch(
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              value: repo.enabled,
-              onChanged: onToggle,
-            ),
-            IconButton(
-              tooltip: 'Sync repository',
-              visualDensity: VisualDensity.compact,
-              onPressed: isSyncing ? null : onSync,
-              icon: isSyncing
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.refresh, size: 20),
-            ),
-            IconButton(
-              tooltip: 'Delete repository',
-              visualDensity: VisualDensity.compact,
-              onPressed: onDelete,
-              icon: const Icon(Icons.delete_outline, size: 20),
-            ),
+            if (showMoveButtons) ...[
+              IconButton(
+                key: Key('repo-move-up-${repo.url}'),
+                tooltip: 'Di chuyển lên',
+                visualDensity: VisualDensity.compact,
+                onPressed: canMoveUp ? onMoveUp : null,
+                icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+              ),
+              IconButton(
+                key: Key('repo-move-down-${repo.url}'),
+                tooltip: 'Di chuyển xuống',
+                visualDensity: VisualDensity.compact,
+                onPressed: canMoveDown ? onMoveDown : null,
+                icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+              ),
+            ] else ...[
+              Switch(
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                value: repo.enabled,
+                onChanged: onToggle,
+              ),
+              IconButton(
+                tooltip: 'Sync repository',
+                visualDensity: VisualDensity.compact,
+                onPressed: isSyncing ? null : onSync,
+                icon: isSyncing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh, size: 20),
+              ),
+              IconButton(
+                tooltip: 'Delete repository',
+                visualDensity: VisualDensity.compact,
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete_outline, size: 20),
+              ),
+            ],
           ],
         ),
         children: [

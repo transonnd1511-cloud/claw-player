@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:claw_media/core/repo_manager/repo_manager_service.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/core/storage/app_preferences.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -593,6 +595,92 @@ void main() {
       expect(
         (await service.listEnabledPlugins()).map((p) => p.pluginId).toList(),
         ['demo-iptv', 'demo-movie'],
+      );
+    });
+
+    test('saveRepositoryOrder orders repositories and enabled plugins', () async {
+      final tempDir = await Directory.systemTemp.createTemp('repo_order_test_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+      final prefs = AppPreferences(directoryProvider: () async => tempDir);
+      final orderedService = RepoManagerService(db, dio, prefs);
+
+      const repoA = 'https://example.com/a.json';
+      const repoB = 'https://example.com/b.json';
+      const scriptA = 'https://example.com/a.js';
+      const scriptB = 'https://example.com/b.js';
+
+      adapter.handler = (options) async {
+        switch (options.uri.toString()) {
+          case repoA:
+            return _jsonResponse({
+              'schemaVersion': 1,
+              'repoId': 'repo-a',
+              'repoName': 'Alpha Repo',
+              'plugins': [
+                {
+                  'id': 'alpha-src',
+                  'name': 'Alpha Source',
+                  'type': 'movie',
+                  'format': 'js',
+                  'version': '1.0.0',
+                  'entryUrl': scriptA,
+                },
+              ],
+            });
+          case repoB:
+            return _jsonResponse({
+              'schemaVersion': 1,
+              'repoId': 'repo-b',
+              'repoName': 'Beta Repo',
+              'plugins': [
+                {
+                  'id': 'beta-src',
+                  'name': 'Beta Source',
+                  'type': 'movie',
+                  'format': 'js',
+                  'version': '1.0.0',
+                  'entryUrl': scriptB,
+                },
+              ],
+            });
+          case scriptA:
+          case scriptB:
+            return _textResponse('module.exports = {};');
+          default:
+            return _textResponse('not found', statusCode: 404);
+        }
+      };
+
+      await orderedService.addRepository(repoA);
+      await orderedService.addRepository(repoB);
+
+      // Default alphabetical order: Alpha Repo, Beta Repo
+      expect(
+        (await orderedService.listRepositories()).map((r) => r.repoId).toList(),
+        ['repo-a', 'repo-b'],
+      );
+
+      await orderedService.saveRepositoryOrder([repoB, repoA]);
+
+      expect(
+        (await orderedService.listRepositories()).map((r) => r.repoId).toList(),
+        ['repo-b', 'repo-a'],
+      );
+      expect(
+        (await orderedService.listEnabledPlugins())
+            .map((p) => p.pluginId)
+            .toList(),
+        ['beta-src', 'alpha-src'],
+      );
+
+      await orderedService.removeRepository(repoB);
+      expect(
+        await prefs.readStringListSetting(AppPreferences.keyRepoOrder),
+        [repoA],
       );
     });
   });
