@@ -137,12 +137,12 @@
       "id": "phalangtv-sports",
       "name": "Phá Làng TV (Thể thao)",
       "type": "sports",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "iconUrl": "https://phalang5.tv/favicon.png",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/phalangtv.js",
       "config": {
-        "baseUrl": "https://phalang5.tv",
+        "baseUrl": "https://phalang.com",
         "apiBase": "https://api.plapi202624081158.com"
       }
     }

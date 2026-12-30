@@ -7,7 +7,7 @@
 function getConfig() {
   const cfg = (typeof Claw !== 'undefined' && Claw.config) ? Claw.config : {};
   return {
-    baseUrl: String(cfg.baseUrl || 'https://phalang5.tv').replace(/\/+$/, ''),
+    baseUrl: String(cfg.baseUrl || 'https://phalang.com').replace(/\/+$/, ''),
     apiBase: String(cfg.apiBase || 'https://api.plapi202624081158.com').replace(/\/+$/, ''),
     userAgent: String(
       cfg.userAgent ||
@@ -187,7 +187,33 @@ async function getDetail(id) {
   const { full } = formatStartTime(m ? m.start_date : null);
 
   const servers = [];
-  if (m && typeof m.source_live === 'string' && /^https?:\/\//i.test(m.source_live.trim())) {
+  try {
+    const { apiBase } = getConfig();
+    const liveRes = await Claw.http.get(`${apiBase}/match/${encodeURIComponent(matchId)}/live`, defaultHeaders());
+    if (liveRes.status >= 200 && liveRes.status < 300) {
+      const liveData = typeof liveRes.body === 'string' ? JSON.parse(liveRes.body) : liveRes.body;
+      const addedUrls = new Set();
+      const addStream = (serverName, rawUrl, epName) => {
+        if (typeof rawUrl !== 'string') return;
+        const u = rawUrl.trim();
+        if (!/^https?:\/\//i.test(u) || addedUrls.has(u)) return;
+        addedUrls.add(u);
+        servers.push({
+          name: serverName,
+          episodes: [{ id: u, name: epName }],
+        });
+      };
+      if (liveData && typeof liveData === 'object') {
+        addStream('Server Chính', liveData.source, 'Trực tiếp');
+        addStream('Server HD 1', liveData.hd_1, 'HD 1');
+        addStream('Server HD 2', liveData.hd_2, 'HD 2');
+      }
+    }
+  } catch (_) {
+    // Fall back to source_live / WebView embed below.
+  }
+
+  if (servers.length === 0 && m && typeof m.source_live === 'string' && /^https?:\/\//i.test(m.source_live.trim())) {
     servers.push({
       name: 'Server Chính',
       episodes: [{ id: m.source_live.trim(), name: 'HD' }],
