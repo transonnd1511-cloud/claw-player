@@ -243,7 +243,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   bool _isBuffering = false;
   bool _isSwitchingEpisode = false;
   bool _isOpeningMedia = false;
-  bool _pendingInitialSeek = false;
+  Duration? _pendingSeekTarget;
   bool _isLocked = false;
   bool _isFullscreen = false;
   bool _isMuted = false;
@@ -368,8 +368,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     _currentEpisodeId = widget.episodeId;
     _currentEpisodeName = widget.episodeName;
     if (widget.initialPositionSeconds > 0) {
-      _position = Duration(seconds: widget.initialPositionSeconds);
-      _pendingInitialSeek = true;
+      final initial = Duration(seconds: widget.initialPositionSeconds);
+      _position = initial;
+      _pendingSeekTarget = initial;
     }
 
     if (_isMobilePlatform && !_isAudioOnly) {
@@ -422,6 +423,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       _subscriptions.add(
         player.stream.position.listen((position) {
           if (!mounted || _isScrubbing) return;
+          if (_isOpeningMedia &&
+              position == Duration.zero &&
+              _position > Duration.zero) {
+            return;
+          }
           setState(() {
             if (_playbackError != null &&
                 _isPlaying &&
@@ -438,12 +444,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         player.stream.duration.listen((duration) {
           if (!mounted) return;
           setState(() => _duration = duration);
-          if (_pendingInitialSeek && duration > Duration.zero) {
-            _pendingInitialSeek = false;
-            final target = Duration(seconds: widget.initialPositionSeconds);
-            if (target < duration) {
-              player.seek(target);
-            }
+          final target = _pendingSeekTarget;
+          if (target != null && duration > Duration.zero && target < duration) {
+            _pendingSeekTarget = null;
+            unawaited(player.seek(target));
           }
         }),
       );
@@ -556,9 +560,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           _activeSubtitleTrack = mk.SubtitleTrack.no();
           return;
         }
-        await player.open(mk.Media(source.url, httpHeaders: source.headers));
         if (resumeAt != null && resumeAt > Duration.zero) {
-          await player.seek(resumeAt);
+          _pendingSeekTarget = resumeAt;
+        }
+        await player.open(mk.Media(source.url, httpHeaders: source.headers));
+        final pending = _pendingSeekTarget;
+        if (pending != null &&
+            _duration > Duration.zero &&
+            pending < _duration) {
+          _pendingSeekTarget = null;
+          await player.seek(pending);
         }
 
         if (_playbackSpeed != 1.0) {
@@ -802,7 +813,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         _selectedSubtitleIndex = -1;
         _position = Duration.zero;
         _duration = Duration.zero;
-        _pendingInitialSeek = false;
+        _pendingSeekTarget = null;
         _isSwitchingEpisode = false;
       });
       await _openCurrentMedia(stopBeforeOpen: true);
@@ -903,7 +914,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           _currentStreamIndex = nextIdx;
           _triedStreamIndices.add(nextIdx);
           _playbackError = null;
-          _pendingInitialSeek = false;
         });
         _showHud('Nguồn lỗi, đang tự chuyển sang $label...');
         await _openCurrentMedia(resumeAt: resumeAt, stopBeforeOpen: true);
@@ -946,7 +956,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         ..add(0);
       _playbackError = null;
       _selectedSubtitleIndex = -1;
-      _pendingInitialSeek = false;
     });
     _showHud('Đã chuyển sang ${result.pluginName}');
     await _openCurrentMedia(resumeAt: resumeAt, stopBeforeOpen: true);
@@ -961,7 +970,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     final resumeAt = _position;
     setState(() {
       _currentStreamIndex = index;
-      _pendingInitialSeek = false;
     });
     await _openCurrentMedia(resumeAt: resumeAt);
   }
@@ -2637,8 +2645,12 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
               alignment: WrapAlignment.center,
               children: [
                 FilledButton.icon(
-                  onPressed: () =>
-                      unawaited(_openCurrentMedia(resumeAt: _position)),
+                  onPressed: () => unawaited(
+                    _openCurrentMedia(
+                      resumeAt: _position,
+                      stopBeforeOpen: true,
+                    ),
+                  ),
                   icon: const Icon(Icons.refresh, size: 18),
                   label: const Text('Retry'),
                 ),
@@ -2870,58 +2882,83 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                         children: [
                           Text(
                             _formatDuration(_position),
-                            style: const TextStyle(color: Colors.white70),
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
                           ),
                           Expanded(
-                            child: Slider(
-                              key: const Key('player-seek-slider'),
-                              value: sliderValue,
-                              max: maxSeconds.toDouble(),
-                              onChangeStart: _duration.inSeconds > 0
-                                  ? (_) {
-                                      _seekDebounceTimer?.cancel();
-                                      setState(() => _isScrubbing = true);
-                                    }
-                                  : null,
-                              onChanged: _duration.inSeconds > 0
-                                  ? (value) {
-                                      final target = Duration(
-                                        seconds: value.round(),
-                                      );
-                                      setState(() => _position = target);
-                                      _seekDebounceTimer?.cancel();
-                                      _seekDebounceTimer = Timer(
-                                        const Duration(milliseconds: 250),
-                                        () {
-                                          if (!mounted || !_isScrubbing) return;
-                                          _lastSeekAt = DateTime.now();
-                                          unawaited(_player?.seek(target));
-                                        },
-                                      );
-                                      _scheduleOsdHide();
-                                    }
-                                  : null,
-                              onChangeEnd: _duration.inSeconds > 0
-                                  ? (value) {
-                                      _seekDebounceTimer?.cancel();
-                                      final target = Duration(
-                                        seconds: value.round(),
-                                      );
-                                      _lastSeekAt = DateTime.now();
-                                      setState(() {
-                                        _isScrubbing = false;
-                                        _playbackError = null;
-                                        _position = target;
-                                      });
-                                      unawaited(_player?.seek(target));
-                                      _scheduleOsdHide();
-                                    }
-                                  : null,
+                            child: SliderTheme(
+                              data: SliderTheme.of(context).copyWith(
+                                trackHeight: 3,
+                                thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 6,
+                                ),
+                                overlayShape: const RoundSliderOverlayShape(
+                                  overlayRadius: 14,
+                                ),
+                                activeTrackColor:
+                                    Theme.of(context).colorScheme.primary,
+                                inactiveTrackColor: Colors.white24,
+                                thumbColor: Colors.white,
+                              ),
+                              child: Slider(
+                                key: const Key('player-seek-slider'),
+                                value: sliderValue,
+                                max: maxSeconds.toDouble(),
+                                onChangeStart: _duration.inSeconds > 0
+                                    ? (_) {
+                                        _seekDebounceTimer?.cancel();
+                                        setState(() => _isScrubbing = true);
+                                      }
+                                    : null,
+                                onChanged: _duration.inSeconds > 0
+                                    ? (value) {
+                                        final target = Duration(
+                                          seconds: value.round(),
+                                        );
+                                        setState(() => _position = target);
+                                        _seekDebounceTimer?.cancel();
+                                        _seekDebounceTimer = Timer(
+                                          const Duration(milliseconds: 250),
+                                          () {
+                                            if (!mounted || !_isScrubbing) {
+                                              return;
+                                            }
+                                            _lastSeekAt = DateTime.now();
+                                            unawaited(_player?.seek(target));
+                                          },
+                                        );
+                                        _scheduleOsdHide();
+                                      }
+                                    : null,
+                                onChangeEnd: _duration.inSeconds > 0
+                                    ? (value) {
+                                        _seekDebounceTimer?.cancel();
+                                        final target = Duration(
+                                          seconds: value.round(),
+                                        );
+                                        _lastSeekAt = DateTime.now();
+                                        setState(() {
+                                          _isScrubbing = false;
+                                          _playbackError = null;
+                                          _position = target;
+                                        });
+                                        unawaited(_player?.seek(target));
+                                        _scheduleOsdHide();
+                                      }
+                                    : null,
+                              ),
                             ),
                           ),
                           Text(
                             _formatDuration(_duration),
-                            style: const TextStyle(color: Colors.white70),
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
                           ),
                         ],
                       ),
@@ -2953,6 +2990,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                               ),
                             FilledButton.icon(
                               focusNode: _playPauseFocusNode,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: Colors.black,
+                                minimumSize: const Size(0, 40),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(22),
+                                ),
+                              ),
                               onPressed: () => unawaited(_togglePlayPause()),
                               icon: Icon(
                                 _isPlaying ? Icons.pause : Icons.play_arrow,
@@ -2978,6 +3027,21 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                               ),
                           ];
 
+                          final ghostButtonStyle = TextButton.styleFrom(
+                            foregroundColor: Colors.white.withValues(alpha: 0.9),
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          );
                           final utilityWidgets = <Widget>[
                             Row(
                               mainAxisSize: MainAxisSize.min,
@@ -2995,17 +3059,20 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                   icon: Icon(_volumeIconData(), size: 20),
                                 ),
                                 SizedBox(
-                                  width: 96,
+                                  width: 88,
                                   child: SliderTheme(
                                     data: SliderTheme.of(context).copyWith(
-                                      trackHeight: 3,
+                                      trackHeight: 2.5,
                                       thumbShape: const RoundSliderThumbShape(
-                                        enabledThumbRadius: 6,
+                                        enabledThumbRadius: 5.5,
                                       ),
                                       overlayShape:
                                           const RoundSliderOverlayShape(
                                         overlayRadius: 12,
                                       ),
+                                      activeTrackColor: Colors.white,
+                                      inactiveTrackColor: Colors.white24,
+                                      thumbColor: Colors.white,
                                     ),
                                     child: Slider(
                                       key: const Key('player-volume-slider'),
@@ -3022,16 +3089,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                               ],
                             ),
                             if (!_isIptv)
-                              OutlinedButton.icon(
+                              TextButton.icon(
                                 key: const Key('player-speed-button'),
+                                style: ghostButtonStyle,
                                 onPressed: _showSpeedSelector,
                                 icon: const Icon(Icons.speed, size: 18),
                                 label: Text('${_playbackSpeed}x'),
                               ),
                             if (_isAudioOnly ||
                                 ref.watch(playerBackgroundAudioProvider))
-                              OutlinedButton.icon(
+                              TextButton.icon(
                                 key: const Key('player-sleep-timer-button'),
+                                style: ghostButtonStyle,
                                 onPressed: _showSleepTimerSheet,
                                 icon: Icon(
                                   _hasActiveSleepTimer
@@ -3042,21 +3111,24 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                 label: Text(_sleepTimerButtonLabel()),
                               ),
                             if (!_isAudioOnly)
-                              OutlinedButton.icon(
+                              TextButton.icon(
                                 key: const Key('player-aspect-button'),
+                                style: ghostButtonStyle,
                                 onPressed: _cycleAspectPreset,
                                 icon: const Icon(Icons.aspect_ratio, size: 18),
                                 label: Text(_aspectPreset.label),
                               ),
                             if (!_isIptv && _episodes.isNotEmpty)
-                              OutlinedButton.icon(
+                              TextButton.icon(
                                 key: const Key('player-episodes-button'),
+                                style: ghostButtonStyle,
                                 onPressed: _showEpisodesSheet,
                                 icon: const Icon(Icons.playlist_play, size: 18),
                                 label: const Text('Episodes'),
                               ),
                             if (!_isIptv && _streams.isNotEmpty)
-                              OutlinedButton.icon(
+                              TextButton.icon(
+                                style: ghostButtonStyle,
                                 onPressed: _showQualitySelector,
                                 icon: const Icon(Icons.high_quality, size: 18),
                                 label: Text(
@@ -3064,16 +3136,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                 ),
                               ),
                             if (!_isIptv && widget.title.trim().isNotEmpty)
-                              OutlinedButton.icon(
+                              TextButton.icon(
                                 key: const Key('player-switch-source-button'),
+                                style: ghostButtonStyle,
                                 onPressed: _showSourceSwitchSheet,
                                 icon: const Icon(Icons.swap_horiz_rounded,
                                     size: 18),
                                 label: const Text('Đổi nguồn'),
                               ),
                             if (!_isAudioOnly)
-                              OutlinedButton.icon(
+                              TextButton.icon(
                                 key: const Key('player-cc-button'),
+                                style: ghostButtonStyle,
                                 onPressed: _showSubtitleSelector,
                                 icon: Icon(
                                   _isCcEnabled

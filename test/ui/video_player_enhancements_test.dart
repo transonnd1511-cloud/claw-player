@@ -159,6 +159,11 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
   void emitPosition(Duration position) {
     positionController.add(position);
   }
+
+  void emitDuration(Duration duration) {
+    state = state.copyWith(duration: duration);
+    durationController.add(duration);
+  }
 }
 
 void main() {
@@ -926,6 +931,38 @@ Second line
       await tester.pump();
 
       expect(fakePlatform.pauseCalls, greaterThan(initialPauseCount));
+    },
+  );
+
+  testWidgets(
+    'auto-fallback preserves 40-minute position and seeks after delayed duration arrives',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      const streams = [
+        StreamSource(url: 'https://cdn.example.com/s1.m3u8', quality: 'S1'),
+        StreamSource(url: 'https://cdn.example.com/s2.m3u8', quality: 'S2'),
+      ];
+
+      await tester.pumpWidget(buildPlayer(fakePlatform, streams: streams));
+      await tester.pump();
+      await tester.pump();
+
+      // Advance playback to 40 minutes.
+      fakePlatform.emitDuration(const Duration(minutes: 90));
+      fakePlatform.emitPosition(const Duration(minutes: 40));
+      await tester.pump();
+
+      fakePlatform.seeks.clear();
+      // Simulate stream error triggering fallback to S2 while duration is not yet ready.
+      fakePlatform.emitError('Network connection lost');
+      await tester.pump();
+      await tester.pump();
+
+      // Simulate libmpv emitting duration > 0 asynchronously after open() returns.
+      fakePlatform.emitDuration(const Duration(minutes: 90));
+      await tester.pump();
+
+      expect(fakePlatform.seeks, contains(const Duration(minutes: 40)));
     },
   );
 }
