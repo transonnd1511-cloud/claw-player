@@ -156,6 +156,24 @@ class DohResolver {
 
 /// Attaches [DohResolver] to [dio]'s [IOHttpClientAdapter] via
 /// `HttpClient.connectionFactory`, preserving TLS SNI and certificate checks.
+Future<ConnectionTask<Socket>> _connectSocket(
+  Object host,
+  int port, {
+  required bool isHttps,
+  required String tlsHost,
+}) async {
+  final task = await Socket.startConnect(host, port);
+  if (!isHttps) {
+    return task;
+  }
+  return ConnectionTask.fromSocket(
+    task.socket.then(
+      (plain) => SecureSocket.secure(plain, host: tlsHost),
+    ),
+    task.cancel,
+  );
+}
+
 void configureDioWithDoh(
   Dio dio,
   DohProviderMode Function() modeGetter,
@@ -173,24 +191,27 @@ void configureDioWithDoh(
       final isHttps = uri.scheme.toLowerCase() == 'https';
       final port = uri.hasPort ? uri.port : (isHttps ? 443 : 80);
 
-      if (proxyHost == null && mode != DohProviderMode.system) {
+      if (proxyHost != null) {
+        return Socket.startConnect(proxyHost, proxyPort ?? port);
+      }
+
+      if (mode != DohProviderMode.system) {
         final resolved = await resolver.resolveHost(uri.host, mode);
         if (resolved != null) {
-          final task = await Socket.startConnect(resolved, port);
-          if (!isHttps) {
-            return task;
-          }
-          return ConnectionTask.fromSocket(
-            task.socket.then(
-              (plain) => SecureSocket.secure(plain, host: uri.host),
-            ),
-            task.cancel,
+          return _connectSocket(
+            resolved,
+            port,
+            isHttps: isHttps,
+            tlsHost: uri.host,
           );
         }
       }
-      return Socket.startConnect(
-        proxyHost ?? uri.host,
-        proxyPort ?? port,
+
+      return _connectSocket(
+        uri.host,
+        port,
+        isHttps: isHttps,
+        tlsHost: uri.host,
       );
     };
     return client;

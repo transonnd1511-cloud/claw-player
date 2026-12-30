@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:claw_media/core/network/doh_client.dart';
@@ -80,5 +82,48 @@ void main() {
     expect(first?.address, '172.67.1.2');
     expect(second?.address, '172.67.1.2');
     expect(calls, 1);
+  });
+
+  test('configureDioWithDoh initiates TLS handshake for HTTPS in system mode',
+      () async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final firstByteCompleter = Completer<int>();
+    final sub = server.listen((client) {
+      client.listen(
+        (chunk) {
+          if (chunk.isNotEmpty && !firstByteCompleter.isCompleted) {
+            firstByteCompleter.complete(chunk.first);
+          }
+          client.destroy();
+        },
+        onError: (_) {},
+      );
+    });
+
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 2),
+        receiveTimeout: const Duration(seconds: 2),
+      ),
+    );
+    configureDioWithDoh(
+      dio,
+      () => DohProviderMode.system,
+      DohResolver(),
+    );
+
+    try {
+      await dio.get('https://127.0.0.1:${server.port}/test');
+    } catch (_) {
+      // Expected: server destroys socket after capturing ClientHello byte.
+    }
+
+    final firstByte =
+        await firstByteCompleter.future.timeout(const Duration(seconds: 2));
+    // 0x16 = TLS Handshake record (ClientHello), whereas plain HTTP starts with 'G' (0x47).
+    expect(firstByte, 0x16);
+
+    await sub.cancel();
+    await server.close();
   });
 }
