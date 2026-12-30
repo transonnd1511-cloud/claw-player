@@ -6,7 +6,7 @@
   "lockVersion": true,
   "isExtended": true,
   "showInContinueWatching": false,
-  "sourceUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/source_repo_2.json",
+  "sourceUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/source_repo_2.json",
   "plugins": [
     {
       "id": "missav",
@@ -16,7 +16,7 @@
       "isExtended": true,
       "iconUrl": "https://raw.githubusercontent.com/Tuangayxx/VAXplugin/fa3850f7104d59d6427898c917630bbf55e468b2/plugins/missav.ico",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/missav_plugin.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/missav_plugin.js",
       "config": {
         "baseUrl": "https://missav.media",
         "lang": "vi",
@@ -32,7 +32,7 @@
       "isExtended": true,
       "iconUrl": "https://sayhentai.cx/favicon.ico",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/sayhentai_plugin.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/sayhentai_plugin.js",
       "config": {
         "baseUrl": "https://sayhentai.cx",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -47,7 +47,7 @@
       "isExtended": true,
       "iconUrl": "https://sayhentai.site/favicon.ico",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/sayhentai_site_plugin.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/sayhentai_site_plugin.js",
       "config": {
         "baseUrl": "https://sayhentai.site",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -62,7 +62,7 @@
       "isExtended": true,
       "iconUrl": "https://misskon.com/favicon.ico",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/misskon_plugin.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/misskon_plugin.js",
       "config": {
         "baseUrl": "https://misskon.com",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -77,7 +77,7 @@
       "isExtended": true,
       "iconUrl": "https://hentaiz.bot/img/50/2025/02/04/f496f4e4372bbab329d760d60cb89be250ec9ef6fc5a8675db120855eac69633.png",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/hentaiz_plugin.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/hentaiz_plugin.js",
       "config": {
         "baseUrl": "https://hentaiz.bot",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
@@ -92,7 +92,7 @@
       "isExtended": true,
       "iconUrl": "https://vlxx.luxe/favicon.ico",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/vlxx_plugin.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/vlxx_plugin.js",
       "config": {
         "baseUrl": "https://vlxx.luxe",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
@@ -107,7 +107,7 @@
       "isExtended": true,
       "iconUrl": "https://viet69.menu/favicon.ico",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/viet69_plugin.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/viet69_plugin.js",
       "config": {
         "baseUrl": "https://viet69.menu",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
@@ -122,7 +122,7 @@
       "isExtended": true,
       "iconUrl": "https://viet69.menu/favicon.ico",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/viet69_tiktok.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/viet69_tiktok.js",
       "config": {
         "baseUrl": "https://viet69.menu",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
@@ -137,7 +137,7 @@
       "isExtended": true,
       "iconUrl": "https://xnhauvn.com/favicon-32x32.png",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/xnhau_plugin.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/xnhau_plugin.js",
       "config": {
         "baseUrl": "https://xnhauvn.com",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -152,7 +152,7 @@
       "isExtended": true,
       "iconUrl": "https://xnhauvn.com/favicon-32x32.png",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/xnhau_tiktok.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/xnhau_tiktok.js",
       "config": {
         "baseUrl": "https://xnhauvn.com",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -167,7 +167,7 @@
       "isExtended": true,
       "iconUrl": "https://heovl.im/resize/50/2024/05/09/3aecc32e86cf3a79a98ed9f567354ab1fdd5d5355ddefdbb24855553b519a396.png",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/heovl_plugin.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/heovl_plugin.js",
       "config": {
         "baseUrl": "https://heovl.im",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -182,7 +182,7 @@
       "isExtended": true,
       "iconUrl": "https://heovl.im/resize/50/2024/05/09/3aecc32e86cf3a79a98ed9f567354ab1fdd5d5355ddefdbb24855553b519a396.png",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/heovl_tiktok.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/heovl_tiktok.js",
       "config": {
         "baseUrl": "https://heovl.im",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -197,7 +197,7 @@
       "isExtended": true,
       "iconUrl": "https://topgai.net/resize/50/2025/03/26/8b8b0b0f3bc281efc90860c5799f1d93ccaf869ab724805d58306a4e0f1f6a55.png",
       "format": "js",
-      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/topgai_plugin.js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/topgai_plugin.js",
       "config": {
         "baseUrl": "https://topgai.net",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
