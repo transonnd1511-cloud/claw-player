@@ -965,4 +965,34 @@ Second line
       expect(fakePlatform.seeks, contains(const Duration(minutes: 40)));
     },
   );
+
+  testWidgets(
+    'premature EOF/completed mid-stream at 40m with position=0 reset auto-reconnects to 40m',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      const streams = [
+        StreamSource(url: 'https://cdn.example.com/single.m3u8', quality: 'HD'),
+      ];
+
+      await tester.pumpWidget(buildPlayer(fakePlatform, streams: streams));
+      await tester.pump();
+      await tester.pump();
+
+      fakePlatform.emitDuration(const Duration(minutes: 90));
+      fakePlatform.emitPosition(const Duration(minutes: 40));
+      await tester.pump();
+
+      fakePlatform.seeks.clear();
+      // Simulate libmpv resetting position to 0 and firing completed=true on network drop.
+      fakePlatform.emitPosition(Duration.zero);
+      fakePlatform.emitCompleted(true);
+      await tester.pump();
+      await tester.pump();
+
+      fakePlatform.emitDuration(const Duration(minutes: 90));
+      await tester.pump();
+
+      expect(fakePlatform.seeks, contains(const Duration(minutes: 40)));
+    },
+  );
 }

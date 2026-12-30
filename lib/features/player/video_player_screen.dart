@@ -244,6 +244,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   bool _isSwitchingEpisode = false;
   bool _isOpeningMedia = false;
   Duration? _pendingSeekTarget;
+  int _pendingSeekAttempts = 0;
+  Duration _lastValidPosition = Duration.zero;
+  bool _hasRetriedCurrentStream = false;
   bool _isLocked = false;
   bool _isFullscreen = false;
   bool _isMuted = false;
@@ -370,6 +373,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     if (widget.initialPositionSeconds > 0) {
       final initial = Duration(seconds: widget.initialPositionSeconds);
       _position = initial;
+      _lastValidPosition = initial;
       _pendingSeekTarget = initial;
     }
 
@@ -414,6 +418,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           if (playing) {
             _stallTimer?.cancel();
             _scheduleOsdHide();
+            if (_pendingSeekTarget != null &&
+                _duration > Duration.zero &&
+                _pendingSeekTarget! < _duration &&
+                _pendingSeekAttempts < 3) {
+              _pendingSeekAttempts++;
+              unawaited(player.seek(_pendingSeekTarget!));
+            }
           } else {
             _osdTimer?.cancel();
           }
@@ -423,10 +434,23 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       _subscriptions.add(
         player.stream.position.listen((position) {
           if (!mounted || _isScrubbing) return;
-          if (_isOpeningMedia &&
-              position == Duration.zero &&
-              _position > Duration.zero) {
+          if (position == Duration.zero &&
+              (_isOpeningMedia ||
+                  _pendingSeekTarget != null ||
+                  _lastValidPosition > Duration.zero)) {
             return;
+          }
+          final pending = _pendingSeekTarget;
+          if (pending != null &&
+              position >= pending - const Duration(seconds: 20)) {
+            _pendingSeekTarget = null;
+            _pendingSeekAttempts = 0;
+          }
+          if (position > Duration.zero && _pendingSeekTarget == null) {
+            _lastValidPosition = position;
+            if (position > const Duration(seconds: 5)) {
+              _hasRetriedCurrentStream = false;
+            }
           }
           setState(() {
             if (_playbackError != null &&
@@ -446,7 +470,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           setState(() => _duration = duration);
           final target = _pendingSeekTarget;
           if (target != null && duration > Duration.zero && target < duration) {
-            _pendingSeekTarget = null;
+            _pendingSeekAttempts++;
             unawaited(player.seek(target));
           }
         }),
@@ -455,6 +479,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         player.stream.buffering.listen((buffering) {
           if (!mounted) return;
           setState(() => _isBuffering = buffering);
+          if (!buffering &&
+              _isPlaying &&
+              _pendingSeekTarget != null &&
+              _duration > Duration.zero &&
+              _pendingSeekTarget! < _duration &&
+              _pendingSeekAttempts < 3) {
+            _pendingSeekAttempts++;
+            unawaited(player.seek(_pendingSeekTarget!));
+          }
           if (buffering && !_isOpeningMedia && !_isIptv && _streams.length > 1) {
             _stallTimer?.cancel();
             _stallTimer = Timer(const Duration(seconds: 12), () {
@@ -470,6 +503,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         player.stream.completed.listen((completed) {
           if (!mounted) return;
           if (completed) {
+            final resumeAt = _effectiveResumePosition;
+            final isPrematureEof = !_isIptv &&
+                _duration > const Duration(minutes: 2) &&
+                resumeAt > const Duration(seconds: 30) &&
+                (_duration - resumeAt) > const Duration(seconds: 30);
+            if (isPrematureEof) {
+              unawaited(_tryAutoFallback('Kết nối bị gián đoạn giữa chừng'));
+              return;
+            }
             if (_sleepAfterCurrentEpisode) {
               unawaited(_executeSleepTimerAction());
             } else {
@@ -562,13 +604,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         }
         if (resumeAt != null && resumeAt > Duration.zero) {
           _pendingSeekTarget = resumeAt;
+          _pendingSeekAttempts = 0;
         }
         await player.open(mk.Media(source.url, httpHeaders: source.headers));
         final pending = _pendingSeekTarget;
         if (pending != null &&
             _duration > Duration.zero &&
             pending < _duration) {
-          _pendingSeekTarget = null;
+          _pendingSeekAttempts++;
           await player.seek(pending);
         }
 
@@ -812,8 +855,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           ..add(0);
         _selectedSubtitleIndex = -1;
         _position = Duration.zero;
+        _lastValidPosition = Duration.zero;
         _duration = Duration.zero;
         _pendingSeekTarget = null;
+        _pendingSeekAttempts = 0;
+        _hasRetriedCurrentStream = false;
         _isSwitchingEpisode = false;
       });
       await _openCurrentMedia(stopBeforeOpen: true);
@@ -900,15 +946,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
   }
 
+  Duration get _effectiveResumePosition =>
+      _position > Duration.zero ? _position : _lastValidPosition;
+
   Future<void> _tryAutoFallback(String reason) async {
     if (!mounted) return;
     _stallTimer?.cancel();
+    final resumeAt = _effectiveResumePosition;
     if (!_isIptv && _streams.length > 1) {
       _triedStreamIndices.add(_currentStreamIndex);
       final nextIdx = List<int>.generate(_streams.length, (i) => i)
           .firstWhere((i) => !_triedStreamIndices.contains(i), orElse: () => -1);
       if (nextIdx >= 0) {
-        final resumeAt = _position;
         final label = _streams[nextIdx].quality ?? 'Server ${nextIdx + 1}';
         setState(() {
           _currentStreamIndex = nextIdx;
@@ -919,6 +968,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         await _openCurrentMedia(resumeAt: resumeAt, stopBeforeOpen: true);
         return;
       }
+    } else if (!_isIptv &&
+        !_hasRetriedCurrentStream &&
+        resumeAt > const Duration(seconds: 5)) {
+      _hasRetriedCurrentStream = true;
+      _showHud('Kết nối bị gián đoạn, đang tải lại...');
+      await _openCurrentMedia(resumeAt: resumeAt, stopBeforeOpen: true);
+      return;
     }
     if (mounted) {
       setState(() => _playbackError = reason);
@@ -2647,7 +2703,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                 FilledButton.icon(
                   onPressed: () => unawaited(
                     _openCurrentMedia(
-                      resumeAt: _position,
+                      resumeAt: _effectiveResumePosition,
                       stopBeforeOpen: true,
                     ),
                   ),
