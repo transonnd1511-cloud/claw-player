@@ -1031,4 +1031,55 @@ Second line
       ]);
     },
   );
+
+  testWidgets(
+    'preloads next episode stream after 10s and switches without re-fetching',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      var ep2Calls = 0;
+      fakeRepo.onGetStream = (pluginId, episodeId) async {
+        if (episodeId == 'ep-2') ep2Calls++;
+        return StreamResult(
+          streams: [
+            StreamSource(
+              url: 'https://cdn.example.com/$episodeId.m3u8',
+              quality: '1080p',
+            ),
+          ],
+        );
+      };
+
+      await tester.pumpWidget(
+        buildPlayer(
+          fakePlatform,
+          episodeId: 'ep-1',
+          episodeName: 'Episode 1',
+          initialEpisodeIndex: 0,
+          episodes: const [
+            Episode(id: 'ep-1', name: 'Episode 1'),
+            Episode(id: 'ep-2', name: 'Episode 2'),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      // Advance position past 10s to trigger background preload of ep-2.
+      fakePlatform.emitPosition(const Duration(seconds: 12));
+      await tester.pump();
+      expect(ep2Calls, 1);
+
+      // Switching to Episode 2 reuses the preloaded stream (still 1 call).
+      await tester.tap(find.byKey(const Key('player-episodes-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Episode 2'));
+      await tester.pumpAndSettle();
+
+      expect(ep2Calls, 1);
+      expect(
+        fakePlatform.openedMedia.last.uri,
+        'https://cdn.example.com/ep-2.m3u8',
+      );
+    },
+  );
 }

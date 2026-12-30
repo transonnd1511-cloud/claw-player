@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/app_config/app_updater.dart';
+import 'package:claw_media/core/network/doh_client.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -153,6 +154,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final controlsAlignment = ref.watch(playerControlsAlignmentProvider);
     final backgroundAudio = ref.watch(playerBackgroundAudioProvider);
     final appMute = ref.watch(appMuteProvider);
+    final dnsMode = DohProviderMode.fromId(ref.watch(dnsModeProvider));
     final appVersion =
         ref.watch(appVersionProvider).valueOrNull ?? fallbackAppVersion;
     final isAndroid =
@@ -332,6 +334,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     onTap: _isCleaningApks ? null : _cleanupCachedApks,
                   ),
                 ],
+                const Divider(height: 1),
+                ListTile(
+                  key: const Key('setting-dns-mode'),
+                  leading: const Icon(Icons.dns_outlined),
+                  title: const Text('DNS-over-HTTPS (Vượt chặn tên miền)'),
+                  subtitle: Text(
+                    'Đang dùng: ${dnsMode.label}. Bật Cloudflare / Google nếu nguồn phim hoặc thể thao bị nhà mạng chặn.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _showDnsSelector(context, dnsMode),
+                ),
               ],
             ),
           ),
@@ -393,5 +406,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _showDnsSelector(
+    BuildContext context,
+    DohProviderMode current,
+  ) async {
+    final chosen = await showDialog<DohProviderMode>(
+      context: context,
+      builder: (dialogContext) {
+        return SimpleDialog(
+          title: const Text('Chọn DNS-over-HTTPS'),
+          children: DohProviderMode.values.map((mode) {
+            final selected = mode == current;
+            return SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(mode),
+              child: Row(
+                children: [
+                  Icon(
+                    selected
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    size: 20,
+                    color: selected
+                        ? Theme.of(dialogContext).colorScheme.primary
+                        : null,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(mode.label)),
+                ],
+              ),
+            );
+          }).toList(growable: false),
+        );
+      },
+    );
+    if (chosen == null || !mounted) return;
+    ref.read(dohResolverProvider).clearCache();
+    await ref.read(dnsModeProvider.notifier).setValue(chosen.id);
   }
 }

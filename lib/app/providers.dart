@@ -6,6 +6,7 @@ import 'package:claw_media/core/app_config/app_config_service.dart';
 import 'package:claw_media/core/app_config/app_updater.dart';
 import 'package:claw_media/core/debug/debug_telemetry.dart';
 import 'package:claw_media/core/downloads/offline_download_service.dart';
+import 'package:claw_media/core/network/doh_client.dart';
 import 'package:claw_media/core/plugin_engine/js_plugin_runtime.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/full_backup_service.dart';
@@ -54,14 +55,35 @@ final debugTelemetryProvider = Provider<DebugTelemetry>((ref) {
   return DebugTelemetry.instance;
 });
 
-/// Shared Dio HTTP client configured with conservative defaults and optional
-/// debug-mode API tracing.
+/// Shared DNS-over-HTTPS (DoH) resolver with in-memory TTL cache.
+final dohResolverProvider = Provider<DohResolver>((ref) {
+  return DohResolver();
+});
+
+/// Selected DNS-over-HTTPS mode (`'system'`, `'cloudflare'`, `'google'`, `'adguard'`).
+final dnsModeProvider =
+    StateNotifierProvider<PersistedStringNotifier, String>((ref) {
+  return PersistedStringNotifier(
+    prefs: ref.watch(appPreferencesProvider),
+    key: AppPreferences.keyDnsMode,
+    defaultValue: DohProviderMode.system.id,
+  );
+});
+
+/// Shared Dio HTTP client configured with conservative defaults, optional DoH
+/// resolution, and debug-mode API tracing.
 final dioProvider = Provider<Dio>((ref) {
   final dio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 15),
       receiveTimeout: const Duration(seconds: 20),
     ),
+  );
+  final resolver = ref.watch(dohResolverProvider);
+  configureDioWithDoh(
+    dio,
+    () => DohProviderMode.fromId(ref.read(dnsModeProvider)),
+    resolver,
   );
   dio.interceptors.add(
     InterceptorsWrapper(

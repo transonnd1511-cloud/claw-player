@@ -32,6 +32,13 @@ class PluginExecutionException implements Exception {
       'PluginExecutionException($pluginId.$functionName): $message';
 }
 
+class _CachedDetailEntry {
+  const _CachedDetailEntry({required this.detail, required this.expiresAt});
+
+  final MediaDetail detail;
+  final DateTime expiresAt;
+}
+
 /// Unified dispatcher and fault-isolation boundary for executing cached JS
 /// and native IPTV (`m3u` / `json`) plugins.
 class PluginRepository {
@@ -39,6 +46,9 @@ class PluginRepository {
 
   final RepoManagerService _repoManager;
   final JsPluginRuntime _jsRuntime;
+  final Map<String, _CachedDetailEntry> _detailCache = {};
+  static const Duration _detailCacheTtl = Duration(minutes: 5);
+  static const int _maxDetailCacheEntries = 40;
 
   /// Fetches the home listing for [pluginId] at [page], optionally filtered by
   /// [categoryId].
@@ -135,14 +145,31 @@ class PluginRepository {
     );
   }
 
-  /// Fetches item metadata and episode/chapter lists for [id] from [pluginId].
-  Future<MediaDetail> getDetail(String pluginId, String id) {
-    return _executeJsModel(
+  /// Fetches item metadata and episode/chapter lists for [id] from [pluginId],
+  /// using a short-lived in-memory cache to make repeat opens instantaneous.
+  Future<MediaDetail> getDetail(String pluginId, String id) async {
+    final cacheKey = '$pluginId::$id';
+    final now = DateTime.now();
+    final cached = _detailCache[cacheKey];
+    if (cached != null && now.isBefore(cached.expiresAt)) {
+      return cached.detail;
+    }
+    _detailCache.remove(cacheKey);
+
+    final detail = await _executeJsModel(
       pluginId: pluginId,
       functionName: 'getDetail',
       args: [id],
       parse: (data) => MediaDetail.fromJson(asJsonMap(data, 'root')),
     );
+    if (_detailCache.length >= _maxDetailCacheEntries) {
+      _detailCache.remove(_detailCache.keys.first);
+    }
+    _detailCache[cacheKey] = _CachedDetailEntry(
+      detail: detail,
+      expiresAt: now.add(_detailCacheTtl),
+    );
+    return detail;
   }
 
   /// Resolves playable streams for [episodeId] from a movie plugin [pluginId].

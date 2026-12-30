@@ -222,6 +222,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   String? _activePluginId;
   String? _activeItemId;
   final Set<int> _triedStreamIndices = <int>{};
+  final Map<String, StreamResult> _preloadedStreams = <String, StreamResult>{};
+  final Set<String> _preloadingEpisodeIds = <String>{};
   DateTime? _lastMediaSessionSyncAt;
   late int _currentStreamIndex;
   late int _currentChannelIndex;
@@ -451,6 +453,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
             _lastValidPosition = position;
             if (position > const Duration(seconds: 5)) {
               _hasRetriedCurrentStream = false;
+            }
+            if (position > const Duration(seconds: 10)) {
+              _preloadNextEpisodeIfReady();
             }
           }
           setState(() {
@@ -843,6 +848,34 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     await _saveHistory(invalidateProvider: true);
   }
 
+  void _preloadNextEpisodeIfReady() {
+    if (_isIptv || _isOpeningMedia || _isSwitchingEpisode) return;
+    final pluginId = _activePluginId;
+    final currentIdx = _currentEpisodeIndex;
+    if (pluginId == null ||
+        currentIdx == null ||
+        currentIdx + 1 >= _episodes.length) {
+      return;
+    }
+    final nextEp = _episodes[currentIdx + 1];
+    if (_preloadedStreams.containsKey(nextEp.id) ||
+        _preloadingEpisodeIds.contains(nextEp.id)) {
+      return;
+    }
+    _preloadingEpisodeIds.add(nextEp.id);
+    unawaited(
+      _pluginRepo.getStream(pluginId, nextEp.id).then((result) {
+        if (mounted && result.streams.isNotEmpty) {
+          _preloadedStreams[nextEp.id] = result;
+        }
+      }).catchError((_) {
+        // Best-effort preload; ignore errors until user switches episode.
+      }).whenComplete(() {
+        _preloadingEpisodeIds.remove(nextEp.id);
+      }),
+    );
+  }
+
   Future<void> _switchToEpisode(int targetIndex) async {
     if (_episodes.isEmpty ||
         _activePluginId == null ||
@@ -856,12 +889,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     _cancelAutoNext();
     _revealOsd();
     final nextEpisode = _episodes[targetIndex];
+    final preloaded = _preloadedStreams.remove(nextEpisode.id);
     setState(() => _isSwitchingEpisode = true);
     try {
-      final result = await _pluginRepo.getStream(
-        _activePluginId!,
-        nextEpisode.id,
-      );
+      final result = preloaded ??
+          await _pluginRepo.getStream(
+            _activePluginId!,
+            nextEpisode.id,
+          );
       if (!mounted) return;
       setState(() {
         _currentEpisodeIndex = targetIndex;

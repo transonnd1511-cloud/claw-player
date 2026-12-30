@@ -21,6 +21,7 @@ class AppPreferences {
   static const String keyPlayerBackgroundAudio = 'player_background_audio';
   static const String keyAppMute = 'app_mute';
   static const String keyUpdateAbiPreference = 'update_abi_preference';
+  static const String keyDnsMode = 'dns_mode';
 
   final Future<Directory> Function()? _customDirectoryProvider;
 
