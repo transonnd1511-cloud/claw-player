@@ -544,7 +544,7 @@ void main() {
       expect(fakePlatform.seeks.last, const Duration(seconds: 40));
 
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
       expect(fakePlatform.seeks.last, const Duration(seconds: 30));
 
       // Enter toggles OSD overlay off (fades out), Select toggles it back on.
