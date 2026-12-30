@@ -132,6 +132,19 @@
         "baseUrl": "https://www3.nhk.or.jp",
         "langPath": "/nhkworld/lesson/vi"
       }
+    },
+    {
+      "id": "phalangtv-sports",
+      "name": "Phá Làng TV (Thể thao)",
+      "type": "sports",
+      "version": "1.0.0",
+      "iconUrl": "https://phalang5.tv/favicon.png",
+      "format": "js",
+      "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources/plugins/phalangtv.js",
+      "config": {
+        "baseUrl": "https://phalang5.tv",
+        "apiBase": "https://api.plapi202624081158.com"
+      }
     }
   ]
 }
