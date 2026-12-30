@@ -271,6 +271,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   String? _playbackError;
   bool _isScrubbing = false;
   Timer? _seekDebounceTimer;
+  Timer? _relativeSeekDebounceTimer;
   DateTime? _lastSeekAt;
 
   bool get _isIptv => widget.channels.isNotEmpty;
@@ -527,8 +528,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           if (!mounted || error.trim().isEmpty) return;
           if (_isScrubbing) return;
           final lastSeek = _lastSeekAt;
-          if (_isPlaying &&
-              lastSeek != null &&
+          if (lastSeek != null &&
               DateTime.now().difference(lastSeek) < const Duration(seconds: 2)) {
             return;
           }
@@ -801,12 +801,31 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     if (_duration > Duration.zero && target > _duration) {
       target = _duration;
     }
+    final isRapidBurst = _relativeSeekDebounceTimer?.isActive ?? false;
     _lastSeekAt = DateTime.now();
     setState(() {
       _playbackError = null;
       _position = target;
+      if (target > Duration.zero) {
+        _lastValidPosition = target;
+      }
     });
-    await _player?.seek(target);
+    _relativeSeekDebounceTimer?.cancel();
+    if (!isRapidBurst) {
+      // Single tap seeks immediately; subsequent rapid taps within 220ms
+      // coalesce into one trailing seek to avoid flooding libmpv.
+      unawaited(_player?.seek(target) ?? Future.value());
+      _relativeSeekDebounceTimer = Timer(
+        const Duration(milliseconds: 220),
+        () {},
+      );
+      return;
+    }
+    _relativeSeekDebounceTimer = Timer(const Duration(milliseconds: 220), () {
+      if (!mounted) return;
+      _lastSeekAt = DateTime.now();
+      unawaited(_player?.seek(_position) ?? Future.value());
+    });
   }
 
   Future<void> _switchChannel(int delta) async {
@@ -1949,6 +1968,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     _stallTimer?.cancel();
     _sleepTimer?.cancel();
     _seekDebounceTimer?.cancel();
+    _relativeSeekDebounceTimer?.cancel();
     for (final sub in _subscriptions) {
       sub.cancel();
     }

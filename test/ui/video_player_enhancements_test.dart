@@ -995,4 +995,40 @@ Second line
       expect(fakePlatform.seeks, contains(const Duration(minutes: 40)));
     },
   );
+
+  testWidgets(
+    'rapid 10s rewind taps debounce into a single seek without resetting to 0',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      await tester.pumpWidget(buildPlayer(fakePlatform));
+      await tester.pump();
+      await tester.pump();
+
+      fakePlatform.emitDuration(const Duration(minutes: 60));
+      fakePlatform.emitPosition(const Duration(minutes: 40));
+      await tester.pump();
+
+      fakePlatform.seeks.clear();
+      final rewindBtn = find.byTooltip('Rewind 10 seconds');
+      expect(rewindBtn, findsOneWidget);
+
+      // Tap rewind 10s three times rapidly (within 50ms each).
+      await tester.tap(rewindBtn);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(rewindBtn);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(rewindBtn);
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // First tap seeks immediately to 39:50; rapid follow-ups coalesce.
+      expect(fakePlatform.seeks, [const Duration(minutes: 39, seconds: 50)]);
+
+      // After debounce settles, a single trailing seek to 39:30 is dispatched.
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(fakePlatform.seeks, [
+        const Duration(minutes: 39, seconds: 50),
+        const Duration(minutes: 39, seconds: 30),
+      ]);
+    },
+  );
 }
