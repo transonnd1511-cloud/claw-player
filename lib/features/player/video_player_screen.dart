@@ -2826,12 +2826,177 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     );
   }
 
+  void _cycleControlsAlignment() {
+    final current = ref.read(playerControlsAlignmentProvider);
+    final next = switch (current) {
+      'center' => 'right',
+      'right' => 'left',
+      _ => 'center',
+    };
+    unawaited(
+      ref.read(playerControlsAlignmentProvider.notifier).setValue(next),
+    );
+    final label = switch (next) {
+      'left' => 'Nút phát: Bên trái',
+      'right' => 'Nút phát: Bên phải',
+      _ => 'Nút phát: Ở giữa',
+    };
+    _showHud(label);
+    _scheduleOsdHide();
+  }
+
+  void _showMobileMoreOptionsSheet() {
+    _osdTimer?.cancel();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF171A21),
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final alignment = ref.read(playerControlsAlignmentProvider);
+        final alignmentLabel = switch (alignment) {
+          'left' => 'Bên trái',
+          'right' => 'Bên phải',
+          _ => 'Ở giữa',
+        };
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!_isIptv)
+                  ListTile(
+                    key: const Key('player-more-speed-item'),
+                    leading: const Icon(Icons.speed, color: Colors.white),
+                    title: const Text(
+                      'Tốc độ phát',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    trailing: Text(
+                      '${_playbackSpeed}x',
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _showSpeedSelector();
+                    },
+                  ),
+                if (!_isAudioOnly)
+                  ListTile(
+                    key: const Key('player-more-aspect-item'),
+                    leading: const Icon(Icons.aspect_ratio, color: Colors.white),
+                    title: const Text(
+                      'Tỷ lệ khung hình',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    trailing: Text(
+                      _aspectPreset.label,
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _cycleAspectPreset();
+                    },
+                  ),
+                if (! _isAudioOnly && ref.read(playerBackgroundAudioProvider))
+                  ListTile(
+                    key: const Key('player-more-sleep-item'),
+                    leading: Icon(
+                      _hasActiveSleepTimer
+                          ? Icons.bedtime
+                          : Icons.bedtime_outlined,
+                      color: Colors.white,
+                    ),
+                    title: const Text(
+                      'Hẹn giờ tắt',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    trailing: Text(
+                      _sleepTimerButtonLabel(),
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _showSleepTimerSheet();
+                    },
+                  ),
+                if (!_isAudioOnly)
+                  ListTile(
+                    key: const Key('player-more-import-cc-item'),
+                    leading: const Icon(Icons.upload_file, color: Colors.white),
+                    title: const Text(
+                      'Nhập phụ đề (.srt, .vtt, .ass)',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      unawaited(_pickLocalSubtitleFile());
+                    },
+                  ),
+                ListTile(
+                  key: const Key('player-more-mute-item'),
+                  leading: Icon(_volumeIconData(), color: Colors.white),
+                  title: Text(
+                    _isMuted || _volume == 0 ? 'Bật tiếng' : 'Tắt tiếng',
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _toggleMute();
+                    _scheduleOsdHide();
+                  },
+                ),
+                ListTile(
+                  key: const Key('player-more-align-item'),
+                  leading: const Icon(
+                    Icons.align_horizontal_center,
+                    color: Colors.white,
+                  ),
+                  title: const Text(
+                    'Vị trí nút phát',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  trailing: Text(
+                    alignmentLabel,
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _cycleControlsAlignment();
+                  },
+                ),
+                if (!_isAudioOnly)
+                  ListTile(
+                    key: const Key('player-more-fullscreen-item'),
+                    leading: Icon(
+                      _isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                      color: Colors.white,
+                    ),
+                    title: Text(
+                      _isFullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình',
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _toggleFullscreen();
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    ).whenComplete(_scheduleOsdHide);
+  }
+
   Widget _buildOsdOverlay(
     BuildContext context, {
     required bool canSwitchPrevNext,
   }) {
     final maxSeconds = _duration.inSeconds > 0 ? _duration.inSeconds : 1;
     final sliderValue = _position.inSeconds.clamp(0, maxSeconds).toDouble();
+    final isTv = DeviceLayout.resolve(context) == DeviceLayoutMode.tv;
+    final isPhoneUi = _isMobilePlatform && !isTv;
 
     return Stack(
       key: const Key('player-osd-overlay'),
@@ -2915,41 +3080,21 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                           ),
                         ),
                       ),
-                    IconButton(
-                      key: const Key('player-controls-align-button'),
-                      tooltip: 'Đổi vị trí nút phát (Trái / Giữa / Phải)',
-                      color: Colors.white,
-                      onPressed: () {
-                        final current = ref.read(
-                          playerControlsAlignmentProvider,
-                        );
-                        final next = switch (current) {
-                          'center' => 'right',
-                          'right' => 'left',
-                          _ => 'center',
-                        };
-                        unawaited(
-                          ref
-                              .read(playerControlsAlignmentProvider.notifier)
-                              .setValue(next),
-                        );
-                        final label = switch (next) {
-                          'left' => 'Nút phát: Bên trái',
-                          'right' => 'Nút phát: Bên phải',
-                          _ => 'Nút phát: Ở giữa',
-                        };
-                        _showHud(label);
-                        _scheduleOsdHide();
-                      },
-                      icon: Icon(
-                        switch (ref.watch(playerControlsAlignmentProvider)) {
-                          'left' => Icons.align_horizontal_left,
-                          'right' => Icons.align_horizontal_right,
-                          _ => Icons.align_horizontal_center,
-                        },
+                    if (!isPhoneUi)
+                      IconButton(
+                        key: const Key('player-controls-align-button'),
+                        tooltip: 'Đổi vị trí nút phát (Trái / Giữa / Phải)',
+                        color: Colors.white,
+                        onPressed: _cycleControlsAlignment,
+                        icon: Icon(
+                          switch (ref.watch(playerControlsAlignmentProvider)) {
+                            'left' => Icons.align_horizontal_left,
+                            'right' => Icons.align_horizontal_right,
+                            _ => Icons.align_horizontal_center,
+                          },
+                        ),
                       ),
-                    ),
-                    if (!_isAudioOnly)
+                    if (!isPhoneUi && !_isAudioOnly)
                       IconButton(
                         key: const Key('player-cc-import-button'),
                         tooltip: 'Import subtitle (.srt, .vtt, .ass)',
@@ -2975,7 +3120,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                         onPressed: _toggleOrientation,
                         icon: const Icon(Icons.screen_rotation),
                       ),
-                    if (!_isAudioOnly)
+                    if (!isPhoneUi && !_isAudioOnly)
                       IconButton(
                         key: const Key('player-fullscreen-button'),
                         tooltip: _isFullscreen
@@ -3174,52 +3319,53 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                             ),
                           );
                           final utilityWidgets = <Widget>[
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  key: const Key('player-volume-button'),
-                                  tooltip: _isMuted || _volume == 0
-                                      ? 'Unmute'
-                                      : 'Mute',
-                                  color: Colors.white,
-                                  onPressed: () {
-                                    _toggleMute();
-                                    _scheduleOsdHide();
-                                  },
-                                  icon: Icon(_volumeIconData(), size: 20),
-                                ),
-                                SizedBox(
-                                  width: 88,
-                                  child: SliderTheme(
-                                    data: SliderTheme.of(context).copyWith(
-                                      trackHeight: 2.5,
-                                      thumbShape: const RoundSliderThumbShape(
-                                        enabledThumbRadius: 5.5,
+                            if (!isPhoneUi)
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    key: const Key('player-volume-button'),
+                                    tooltip: _isMuted || _volume == 0
+                                        ? 'Unmute'
+                                        : 'Mute',
+                                    color: Colors.white,
+                                    onPressed: () {
+                                      _toggleMute();
+                                      _scheduleOsdHide();
+                                    },
+                                    icon: Icon(_volumeIconData(), size: 20),
+                                  ),
+                                  SizedBox(
+                                    width: 88,
+                                    child: SliderTheme(
+                                      data: SliderTheme.of(context).copyWith(
+                                        trackHeight: 2.5,
+                                        thumbShape: const RoundSliderThumbShape(
+                                          enabledThumbRadius: 5.5,
+                                        ),
+                                        overlayShape:
+                                            const RoundSliderOverlayShape(
+                                          overlayRadius: 12,
+                                        ),
+                                        activeTrackColor: Colors.white,
+                                        inactiveTrackColor: Colors.white24,
+                                        thumbColor: Colors.white,
                                       ),
-                                      overlayShape:
-                                          const RoundSliderOverlayShape(
-                                        overlayRadius: 12,
+                                      child: Slider(
+                                        key: const Key('player-volume-slider'),
+                                        value: _isMuted ? 0.0 : _volume,
+                                        min: 0,
+                                        max: 100,
+                                        onChanged: (value) {
+                                          _setVolume(value);
+                                          _scheduleOsdHide();
+                                        },
                                       ),
-                                      activeTrackColor: Colors.white,
-                                      inactiveTrackColor: Colors.white24,
-                                      thumbColor: Colors.white,
-                                    ),
-                                    child: Slider(
-                                      key: const Key('player-volume-slider'),
-                                      value: _isMuted ? 0.0 : _volume,
-                                      min: 0,
-                                      max: 100,
-                                      onChanged: (value) {
-                                        _setVolume(value);
-                                        _scheduleOsdHide();
-                                      },
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            if (!_isIptv)
+                                ],
+                              ),
+                            if (!isPhoneUi && !_isIptv)
                               TextButton.icon(
                                 key: const Key('player-speed-button'),
                                 style: ghostButtonStyle,
@@ -3228,7 +3374,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                 label: Text('${_playbackSpeed}x'),
                               ),
                             if (_isAudioOnly ||
-                                ref.watch(playerBackgroundAudioProvider))
+                                (!isPhoneUi &&
+                                    ref.watch(playerBackgroundAudioProvider)))
                               TextButton.icon(
                                 key: const Key('player-sleep-timer-button'),
                                 style: ghostButtonStyle,
@@ -3241,7 +3388,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                 ),
                                 label: Text(_sleepTimerButtonLabel()),
                               ),
-                            if (!_isAudioOnly)
+                            if (!isPhoneUi && !_isAudioOnly)
                               TextButton.icon(
                                 key: const Key('player-aspect-button'),
                                 style: ghostButtonStyle,
@@ -3288,7 +3435,43 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                 ),
                                 label: Text(_ccButtonLabel()),
                               ),
+                            if (isPhoneUi)
+                              TextButton.icon(
+                                key: const Key('player-more-options-button'),
+                                style: ghostButtonStyle,
+                                onPressed: _showMobileMoreOptionsSheet,
+                                icon: const Icon(Icons.tune_rounded, size: 18),
+                                label: const Text('Thêm'),
+                              ),
                           ];
+
+                          if (isPhoneUi && alignmentMode == 'center') {
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  alignment: WrapAlignment.center,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: playbackWidgets,
+                                ),
+                                const SizedBox(height: 6),
+                                SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      for (final w in utilityWidgets) ...[
+                                        w,
+                                        const SizedBox(width: 4),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            );
+                          }
 
                           if (alignmentMode == 'center') {
                             return Wrap(

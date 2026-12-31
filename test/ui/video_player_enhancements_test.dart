@@ -219,6 +219,8 @@ void main() {
   testWidgets('speed selector updates label and calls player.setRate(1.5)', (
     tester,
   ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final fakePlatform = _FakePlatformPlayer();
     await tester.pumpWidget(buildPlayer(fakePlatform));
     await tester.pump();
@@ -239,6 +241,8 @@ void main() {
   });
 
   testWidgets('aspect ratio button cycles presets', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final fakePlatform = _FakePlatformPlayer();
     await tester.pumpWidget(buildPlayer(fakePlatform));
     await tester.pump();
@@ -650,6 +654,8 @@ void main() {
   testWidgets('C shortcut toggles external subtitle track on and off', (
     tester,
   ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final fakePlatform = _FakePlatformPlayer();
     await tester.pumpWidget(
       buildPlayer(
@@ -720,6 +726,8 @@ void main() {
   testWidgets('dedicated Import CC button loads local subtitle file via picker', (
     tester,
   ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final fakePlatform = _FakePlatformPlayer();
     await tester.pumpWidget(
       buildPlayer(
@@ -868,6 +876,8 @@ Second line
   testWidgets(
     'OSD volume button toggles mute and inline slider updates player volume',
     (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final fakePlatform = _FakePlatformPlayer();
       await tester.pumpWidget(buildPlayer(fakePlatform));
       await tester.pump();
@@ -1113,6 +1123,52 @@ Second line
       fakePlatform.emitPosition(const Duration(seconds: 905));
       await tester.pump();
       expect(find.text('15:05'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'mobile phone OSD keeps utility bar compact and moves secondary actions to Thêm sheet',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(800, 420);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final fakePlatform = _FakePlatformPlayer();
+      await tester.pumpWidget(buildPlayer(fakePlatform));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byKey(const Key('player-lock-button')), findsOneWidget);
+      expect(find.byKey(const Key('player-orientation-button')), findsOneWidget);
+      expect(
+        find.byKey(const Key('player-controls-align-button')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('player-cc-import-button')), findsNothing);
+      expect(find.byKey(const Key('player-fullscreen-button')), findsNothing);
+      expect(find.byKey(const Key('player-volume-slider')), findsNothing);
+      expect(find.byKey(const Key('player-speed-button')), findsNothing);
+      expect(find.byKey(const Key('player-aspect-button')), findsNothing);
+
+      final moreBtn = find.byKey(const Key('player-more-options-button'));
+      expect(moreBtn, findsOneWidget);
+      await tester.tap(moreBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('player-more-speed-item')), findsOneWidget);
+      expect(find.byKey(const Key('player-more-aspect-item')), findsOneWidget);
+      expect(
+        find.byKey(const Key('player-more-import-cc-item')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('player-more-mute-item')), findsOneWidget);
+      expect(find.byKey(const Key('player-more-align-item')), findsOneWidget);
+      expect(
+        find.byKey(const Key('player-more-fullscreen-item')),
+        findsOneWidget,
+      );
     },
   );
 }
