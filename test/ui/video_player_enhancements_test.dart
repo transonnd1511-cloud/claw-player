@@ -1082,4 +1082,37 @@ Second line
       );
     },
   );
+
+  testWidgets(
+    'resume passes Media.start and ignores pre-seek near-zero position emissions',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      await tester.pumpWidget(
+        buildPlayer(fakePlatform, initialPositionSeconds: 900),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(fakePlatform.openedMedia, hasLength(1));
+      expect(
+        fakePlatform.openedMedia.single.start,
+        const Duration(seconds: 900),
+      );
+      // Pre-seek near-zero emissions (e.g. 250ms, 1s) must not reset displayed 15:00.
+      fakePlatform.emitPosition(const Duration(milliseconds: 250));
+      fakePlatform.emitPosition(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.text('15:00'), findsOneWidget);
+      expect(find.text('00:01'), findsNothing);
+
+      // Once full duration arrives, pending seek fires and normal updates resume.
+      fakePlatform.emitDuration(const Duration(minutes: 30));
+      await tester.pump();
+      expect(fakePlatform.seeks, contains(const Duration(seconds: 900)));
+
+      fakePlatform.emitPosition(const Duration(seconds: 905));
+      await tester.pump();
+      expect(find.text('15:05'), findsOneWidget);
+    },
+  );
 }

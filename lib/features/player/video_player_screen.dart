@@ -248,6 +248,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   bool _isOpeningMedia = false;
   Duration? _pendingSeekTarget;
   int _pendingSeekAttempts = 0;
+  DateTime? _lastPendingSeekAt;
+  bool _androidMpvConfigured = false;
   Duration _lastValidPosition = Duration.zero;
   bool _hasRetriedCurrentStream = false;
   bool _isLocked = false;
@@ -409,7 +411,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
             );
       _player = player;
       _videoController = controller;
-      unawaited(configureAndroidMpvPlayer(player));
 
       _subscriptions.add(
         player.stream.playing.listen((playing) {
@@ -423,13 +424,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           if (playing) {
             _stallTimer?.cancel();
             _scheduleOsdHide();
-            if (_pendingSeekTarget != null &&
-                _duration > Duration.zero &&
-                _pendingSeekTarget! < _duration &&
-                _pendingSeekAttempts < 3) {
-              _pendingSeekAttempts++;
-              unawaited(player.seek(_pendingSeekTarget!));
-            }
+            _tryApplyPendingSeek(player);
           } else {
             _osdTimer?.cancel();
           }
@@ -439,19 +434,22 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       _subscriptions.add(
         player.stream.position.listen((position) {
           if (!mounted || _isScrubbing) return;
+          final pending = _pendingSeekTarget;
+          if (pending != null) {
+            if (position >= pending - const Duration(seconds: 20)) {
+              _pendingSeekTarget = null;
+              _pendingSeekAttempts = 0;
+              _lastPendingSeekAt = null;
+            } else {
+              // Ignore pre-seek 0:00:xx emissions while waiting for resume seek to land.
+              return;
+            }
+          }
           if (position == Duration.zero &&
-              (_isOpeningMedia ||
-                  _pendingSeekTarget != null ||
-                  _lastValidPosition > Duration.zero)) {
+              (_isOpeningMedia || _lastValidPosition > Duration.zero)) {
             return;
           }
-          final pending = _pendingSeekTarget;
-          if (pending != null &&
-              position >= pending - const Duration(seconds: 20)) {
-            _pendingSeekTarget = null;
-            _pendingSeekAttempts = 0;
-          }
-          if (position > Duration.zero && _pendingSeekTarget == null) {
+          if (position > Duration.zero) {
             _lastValidPosition = position;
             if (position > const Duration(seconds: 5)) {
               _hasRetriedCurrentStream = false;
@@ -476,25 +474,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         player.stream.duration.listen((duration) {
           if (!mounted) return;
           setState(() => _duration = duration);
-          final target = _pendingSeekTarget;
-          if (target != null && duration > Duration.zero && target < duration) {
-            _pendingSeekAttempts++;
-            unawaited(player.seek(target));
-          }
+          _tryApplyPendingSeek(player);
         }),
       );
       _subscriptions.add(
         player.stream.buffering.listen((buffering) {
           if (!mounted) return;
           setState(() => _isBuffering = buffering);
-          if (!buffering &&
-              _isPlaying &&
-              _pendingSeekTarget != null &&
-              _duration > Duration.zero &&
-              _pendingSeekTarget! < _duration &&
-              _pendingSeekAttempts < 3) {
-            _pendingSeekAttempts++;
-            unawaited(player.seek(_pendingSeekTarget!));
+          if (!buffering && _isPlaying) {
+            _tryApplyPendingSeek(player);
           }
           if (buffering && !_isOpeningMedia && !_isIptv && _streams.length > 1) {
             _stallTimer?.cancel();
@@ -571,6 +559,22 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
   }
 
+  void _tryApplyPendingSeek(mk.Player player, {bool force = false}) {
+    final target = _pendingSeekTarget;
+    if (target == null || target <= Duration.zero) return;
+    if (_duration <= Duration.zero || target >= _duration) return;
+    if (_pendingSeekAttempts >= 3) return;
+    final lastAt = _lastPendingSeekAt;
+    if (!force &&
+        lastAt != null &&
+        DateTime.now().difference(lastAt) < const Duration(milliseconds: 800)) {
+      return;
+    }
+    _pendingSeekAttempts++;
+    _lastPendingSeekAt = DateTime.now();
+    unawaited(player.seek(target));
+  }
+
   Future<void> _openCurrentMedia({
     Duration? resumeAt,
     bool stopBeforeOpen = false,
@@ -588,6 +592,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     });
 
     try {
+      if (!_androidMpvConfigured) {
+        _androidMpvConfigured = true;
+        await configureAndroidMpvPlayer(player);
+      }
       if (stopBeforeOpen) {
         try {
           await player.stop();
@@ -612,15 +620,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         if (resumeAt != null && resumeAt > Duration.zero) {
           _pendingSeekTarget = resumeAt;
           _pendingSeekAttempts = 0;
+          _lastPendingSeekAt = null;
         }
-        await player.open(mk.Media(source.url, httpHeaders: source.headers));
-        final pending = _pendingSeekTarget;
-        if (pending != null &&
-            _duration > Duration.zero &&
-            pending < _duration) {
-          _pendingSeekAttempts++;
-          await player.seek(pending);
-        }
+        final resumeTarget = _pendingSeekTarget;
+        await player.open(
+          mk.Media(
+            source.url,
+            httpHeaders: source.headers,
+            start: (resumeTarget != null && resumeTarget > Duration.zero)
+                ? resumeTarget
+                : null,
+          ),
+        );
+        _tryApplyPendingSeek(player, force: true);
 
         if (_playbackSpeed != 1.0) {
           await player.setRate(_playbackSpeed);
@@ -810,6 +822,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
     final isRapidBurst = _relativeSeekDebounceTimer?.isActive ?? false;
     _lastSeekAt = DateTime.now();
+    _pendingSeekTarget = null;
+    _pendingSeekAttempts = 0;
+    _lastPendingSeekAt = null;
     setState(() {
       _playbackError = null;
       _position = target;
@@ -3053,6 +3068,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                           seconds: value.round(),
                                         );
                                         _lastSeekAt = DateTime.now();
+                                        _pendingSeekTarget = null;
+                                        _pendingSeekAttempts = 0;
+                                        _lastPendingSeekAt = null;
                                         setState(() {
                                           _isScrubbing = false;
                                           _playbackError = null;
