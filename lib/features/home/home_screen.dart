@@ -3,6 +3,7 @@ import 'package:claw_media/core/app_config/app_config_model.dart';
 import 'package:claw_media/core/app_config/app_config_service.dart';
 import 'package:claw_media/core/app_config/app_updater.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
+import 'package:claw_media/core/repo_manager/repo_manager_service.dart';
 import 'package:claw_media/core/repo_manager/source_repo_model.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/core/storage/app_preferences.dart';
@@ -57,6 +58,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   List<MediaCategory> _categories = const [];
   String? _selectedCategoryId;
   bool _updateBannerDismissed = false;
+  bool _sourceUpdateBannerDismissed = false;
   bool _continueWatchingDismissed = false;
 
   @override
@@ -471,6 +473,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ref.watch(enabledPluginsProvider(null)).valueOrNull ??
             const <PluginsCacheData>[];
     final updateAsync = ref.watch(appUpdateCheckProvider);
+    final sourceUpdateAsync = ref.watch(sourceUpdateCheckProvider);
+    final showExtended = ref.watch(showExtendedSourcesProvider);
     final isAppMuted = ref.watch(appMuteProvider);
     final historyAsync = ref.watch(historyListProvider);
     final catalog = ref.watch(sourceGroupCatalogProvider);
@@ -656,6 +660,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       onDismiss: () =>
                           setState(() => _updateBannerDismissed = true),
                     ),
+              orElse: () => const SizedBox.shrink(),
+            ),
+          if (!_sourceUpdateBannerDismissed)
+            sourceUpdateAsync.maybeWhen(
+              data: (summary) {
+                final visibleChanges = summary.visibleChanges(
+                  includeExtended: showExtended,
+                );
+                if (visibleChanges.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+                return _SourceUpdateBanner(
+                  changes: visibleChanges,
+                  onOpenRepositories: () => _navigate('/repositories'),
+                  onDismiss: () =>
+                      setState(() => _sourceUpdateBannerDismissed = true),
+                );
+              },
               orElse: () => const SizedBox.shrink(),
             ),
           if (!_continueWatchingDismissed &&
@@ -1340,6 +1362,89 @@ class _MutedWarningBanner extends StatelessWidget {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: const Text('Bật lại'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SourceUpdateBanner extends StatelessWidget {
+  const _SourceUpdateBanner({
+    required this.changes,
+    required this.onOpenRepositories,
+    required this.onDismiss,
+  });
+
+  final List<PluginVersionChange> changes;
+  final VoidCallback onOpenRepositories;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final newCount = changes.where((c) => c.isNewSource).length;
+    final updatedCount = changes.length - newCount;
+    final summaryParts = <String>[
+      if (newCount > 0) '$newCount nguồn mới',
+      if (updatedCount > 0) '$updatedCount bản cập nhật',
+    ];
+    final preview = changes
+        .take(3)
+        .map((c) => '${c.pluginName} (${c.versionLabel})')
+        .join(' • ');
+    final suffix = changes.length > 3 ? ' (+${changes.length - 3})' : '';
+
+    return Card(
+      key: const Key('home-source-update-banner'),
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      color: theme.colorScheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: Row(
+          children: [
+            Icon(
+              Icons.extension_rounded,
+              color: theme.colorScheme.onSecondaryContainer,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Nguồn mới & Cập nhật (${summaryParts.join(' • ')})',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: theme.colorScheme.onSecondaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$preview$suffix',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSecondaryContainer,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            TextButton(
+              onPressed: onOpenRepositories,
+              child: const Text('Cập nhật'),
+            ),
+            IconButton(
+              tooltip: 'Đóng',
+              onPressed: onDismiss,
+              icon: Icon(
+                Icons.close,
+                size: 18,
+                color: theme.colorScheme.onSecondaryContainer,
+              ),
             ),
           ],
         ),

@@ -683,5 +683,104 @@ void main() {
         [repoA],
       );
     });
+
+    test(
+        'checkForSourceUpdates detects old->new versions and hides extended sources from regular users',
+        () async {
+      const normalRepoUrl = 'https://example.com/normal_repo.json';
+      const extendedRepoUrl = 'https://example.com/source_repo_2.json';
+      const script1 = 'https://example.com/p1.js';
+      const script2 = 'https://example.com/p2.js';
+      const scriptExt = 'https://example.com/ext.js';
+
+      var remoteNormalUpdated = false;
+
+      adapter.handler = (options) async {
+        switch (options.uri.toString()) {
+          case normalRepoUrl:
+            return _jsonResponse({
+              'schemaVersion': 1,
+              'repoId': 'normal-repo',
+              'repoName': 'Normal Repo',
+              'plugins': [
+                {
+                  'id': 'p1',
+                  'name': 'Movie One',
+                  'type': 'movie',
+                  'format': 'js',
+                  'version': remoteNormalUpdated ? '1.2.0' : '1.0.0',
+                  'entryUrl': script1,
+                },
+                if (remoteNormalUpdated)
+                  {
+                    'id': 'p2',
+                    'name': 'Comic Two',
+                    'type': 'comic',
+                    'format': 'js',
+                    'version': '1.0.0',
+                    'entryUrl': script2,
+                  },
+                if (remoteNormalUpdated)
+                  {
+                    'id': 'p-ext-inline',
+                    'name': 'Sensitive Inline',
+                    'type': 'movie',
+                    'format': 'js',
+                    'version': '2.0.0',
+                    'isExtended': true,
+                    'entryUrl': scriptExt,
+                  },
+              ],
+            });
+          case extendedRepoUrl:
+            return _jsonResponse({
+              'schemaVersion': 1,
+              'repoId': 'ext-repo',
+              'repoName': 'Extended Repo',
+              'isExtended': true,
+              'plugins': [
+                {
+                  'id': 'ext-1',
+                  'name': 'Extended Plugin',
+                  'type': 'movie',
+                  'format': 'js',
+                  'version': remoteNormalUpdated ? '2.0.0' : '1.0.0',
+                  'entryUrl': scriptExt,
+                },
+              ],
+            });
+          case script1:
+          case script2:
+          case scriptExt:
+            return _textResponse('module.exports = {};');
+          default:
+            return _textResponse('not found', statusCode: 404);
+        }
+      };
+
+      await service.addRepository(normalRepoUrl);
+      await service.addRepository(extendedRepoUrl);
+
+      remoteNormalUpdated = true;
+
+      // Regular user (includeExtended: false): never sees extended repo or inline extended plugin.
+      final regularSummary =
+          await service.checkForSourceUpdates(includeExtended: false);
+      expect(regularSummary.checkedRepos, 1);
+      final regularChanges =
+          regularSummary.visibleChanges(includeExtended: false);
+      expect(regularChanges.map((c) => c.pluginId), ['p1', 'p2']);
+      expect(regularChanges[0].versionLabel, 'v1.0.0 → v1.2.0');
+      expect(regularChanges[1].versionLabel, 'Mới • v1.0.0');
+
+      // Extended user (includeExtended: true): sees all updates including extended.
+      final extSummary =
+          await service.checkForSourceUpdates(includeExtended: true);
+      expect(extSummary.checkedRepos, 2);
+      expect(
+        extSummary.visibleChanges(includeExtended: true).map((c) => c.pluginId),
+        containsAll(['p1', 'p2', 'p-ext-inline', 'ext-1']),
+      );
+    });
   });
 }

@@ -7,6 +7,61 @@ import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
+/// Describes a newly added or version-updated plugin detected in a repository.
+class PluginVersionChange {
+  const PluginVersionChange({
+    required this.repoUrl,
+    required this.repoName,
+    required this.pluginId,
+    required this.pluginName,
+    required this.newVersion,
+    this.oldVersion,
+    required this.isNewSource,
+    required this.isExtended,
+  });
+
+  final String repoUrl;
+  final String repoName;
+  final String pluginId;
+  final String pluginName;
+  final String? oldVersion;
+  final String newVersion;
+  final bool isNewSource;
+  final bool isExtended;
+
+  String get versionLabel =>
+      isNewSource || oldVersion == null || oldVersion!.isEmpty
+          ? 'Mới • v$newVersion'
+          : 'v$oldVersion → v$newVersion';
+}
+
+/// Aggregated summary of available source updates across enabled repositories.
+class SourceUpdateSummary {
+  const SourceUpdateSummary({
+    required this.changes,
+    required this.checkedRepos,
+  });
+
+  static const SourceUpdateSummary empty = SourceUpdateSummary(
+    changes: <PluginVersionChange>[],
+    checkedRepos: 0,
+  );
+
+  final List<PluginVersionChange> changes;
+  final int checkedRepos;
+
+  List<PluginVersionChange> visibleChanges({required bool includeExtended}) {
+    if (includeExtended) return changes;
+    return [
+      for (final c in changes)
+        if (!c.isExtended) c,
+    ];
+  }
+
+  bool hasUpdates({required bool includeExtended}) =>
+      visibleChanges(includeExtended: includeExtended).isNotEmpty;
+}
+
 /// Manages source repositories, ETag-cached manifest synchronization, cached
 /// plugin payloads, and per-plugin config overrides.
 class RepoManagerService {
@@ -541,5 +596,134 @@ class RepoManagerService {
       return Map<String, dynamic>.from(decoded);
     }
     return const {};
+  }
+
+  bool _isRepoExtendedFromRaw(String repoUrl, String rawManifestJson) {
+    if (repoUrl.contains('source_repo_2')) {
+      return true;
+    }
+    try {
+      final decoded = _decodeOptionalJsonMap(rawManifestJson);
+      return decoded['isExtended'] == true ||
+          decoded['isAdult'] == true ||
+          decoded['nsfw'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  ({bool repoExtended, Set<String> extendedPluginIds})
+      _extractExtendedFlags(String repoUrl, String rawManifestJson) {
+    final extendedPluginIds = <String>{};
+    var repoExtended = repoUrl.contains('source_repo_2');
+    try {
+      final decoded = _decodeOptionalJsonMap(rawManifestJson);
+      repoExtended = repoExtended ||
+          decoded['isExtended'] == true ||
+          decoded['isAdult'] == true ||
+          decoded['nsfw'] == true;
+      final rawPlugins = decoded['plugins'];
+      if (rawPlugins is List) {
+        for (final entry in rawPlugins) {
+          if (entry is! Map) continue;
+          final id = entry['id']?.toString().trim();
+          if (id == null || id.isEmpty) continue;
+          final pluginExtended = repoExtended ||
+              entry['isExtended'] == true ||
+              entry['isAdult'] == true ||
+              entry['nsfw'] == true;
+          if (pluginExtended) {
+            extendedPluginIds.add(id);
+          }
+        }
+      }
+    } catch (_) {
+      // Ignore malformed manifest JSON when checking flags.
+    }
+    return (repoExtended: repoExtended, extendedPluginIds: extendedPluginIds);
+  }
+
+  /// Checks enabled repositories for newly added or version-updated plugins.
+  ///
+  /// When [includeExtended] is `false`, extended/adult repositories and plugins
+  /// are skipped and excluded so regular users never receive notifications.
+  Future<SourceUpdateSummary> checkForSourceUpdates({
+    bool includeExtended = false,
+  }) async {
+    final repos = await listRepositories();
+    final enabledRepos = repos.where((r) => r.enabled).toList();
+    if (enabledRepos.isEmpty) {
+      return SourceUpdateSummary.empty;
+    }
+
+    final changes = <PluginVersionChange>[];
+    var checkedRepos = 0;
+
+    for (final repo in enabledRepos) {
+      if (!includeExtended &&
+          _isRepoExtendedFromRaw(repo.url, repo.rawManifestJson)) {
+        continue;
+      }
+
+      try {
+        final fetched = await fetchRepositoryManifest(repo.url);
+        checkedRepos++;
+        final flags =
+            _extractExtendedFlags(repo.url, fetched.rawManifestJson);
+        if (!includeExtended && flags.repoExtended) {
+          continue;
+        }
+
+        final cachedPlugins = await (_db.select(_db.pluginsCache)
+              ..where((t) => t.repoUrl.equals(repo.url)))
+            .get();
+        final cachedById = <String, PluginsCacheData>{
+          for (final p in cachedPlugins) p.pluginId: p,
+        };
+
+        for (final remotePlugin in fetched.repo.plugins) {
+          final isExtended = flags.repoExtended ||
+              flags.extendedPluginIds.contains(remotePlugin.id);
+          if (!includeExtended && isExtended) {
+            continue;
+          }
+
+          final cached = cachedById[remotePlugin.id];
+          if (cached == null) {
+            changes.add(
+              PluginVersionChange(
+                repoUrl: repo.url,
+                repoName: fetched.repo.repoName,
+                pluginId: remotePlugin.id,
+                pluginName: remotePlugin.name,
+                newVersion: remotePlugin.version,
+                isNewSource: true,
+                isExtended: isExtended,
+              ),
+            );
+          } else if (cached.version.trim() != remotePlugin.version.trim()) {
+            changes.add(
+              PluginVersionChange(
+                repoUrl: repo.url,
+                repoName: fetched.repo.repoName,
+                pluginId: remotePlugin.id,
+                pluginName: remotePlugin.name,
+                oldVersion: cached.version,
+                newVersion: remotePlugin.version,
+                isNewSource: false,
+                isExtended: isExtended,
+              ),
+            );
+          }
+        }
+      } catch (_) {
+        // Best-effort per repository so one unreachable host doesn't block others.
+      }
+    }
+
+    return SourceUpdateSummary(
+      changes: changes,
+      checkedRepos: checkedRepos,
+    );
   }
 }

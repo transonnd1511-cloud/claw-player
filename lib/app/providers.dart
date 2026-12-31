@@ -560,3 +560,13 @@ final appUpdateCheckProvider = FutureProvider<AppUpdateInfo?>((ref) async {
   }
   return update;
 });
+
+/// Checks enabled repositories for new or version-updated sources, excluding
+/// extended/adult sources when [showExtendedSourcesProvider] is `false`.
+final sourceUpdateCheckProvider =
+    FutureProvider<SourceUpdateSummary>((ref) async {
+  final includeExtended = ref.watch(showExtendedSourcesProvider);
+  return ref
+      .watch(repoManagerProvider)
+      .checkForSourceUpdates(includeExtended: includeExtended);
+});

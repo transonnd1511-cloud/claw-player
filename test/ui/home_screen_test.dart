@@ -3,6 +3,7 @@ import 'package:claw_media/core/app_config/app_config_model.dart';
 import 'package:claw_media/core/app_config/app_updater.dart';
 import 'package:dio/dio.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
+import 'package:claw_media/core/repo_manager/repo_manager_service.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/home/home_screen.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
@@ -881,6 +882,61 @@ void main() {
         fakeUpdater.requestedUrls,
         ['https://example.com/claw-media-v1.0.21-armeabi-v7a.apk'],
       );
+    },
+  );
+
+  testWidgets(
+    'shows source update banner with old->new versions and hides extended sources for regular users',
+    (tester) async {
+      final localDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(localDb.close);
+      final repo = _FakeHomePluginRepository()
+        ..customItems = const [MediaItem(id: 'm1', title: 'Movie One')];
+
+      const summary = SourceUpdateSummary(
+        checkedRepos: 2,
+        changes: [
+          PluginVersionChange(
+            repoUrl: 'https://example.com/source_repo.json',
+            repoName: 'Official',
+            pluginId: 'kkphim',
+            pluginName: 'KKPhim',
+            oldVersion: '1.0.0',
+            newVersion: '1.0.2',
+            isNewSource: false,
+            isExtended: false,
+          ),
+          PluginVersionChange(
+            repoUrl: 'https://example.com/source_repo_2.json',
+            repoName: 'Extended',
+            pluginId: 'ext-1',
+            pluginName: 'Sensitive Source',
+            newVersion: '2.0.0',
+            isNewSource: true,
+            isExtended: true,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(localDb),
+            pluginRepositoryProvider.overrideWithValue(repo),
+            enabledPluginsProvider.overrideWith((ref, _) async => [moviePlugin]),
+            sourceUpdateCheckProvider.overrideWith((ref) async => summary),
+          ],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('home-source-update-banner')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('KKPhim (v1.0.0 → v1.0.2)'), findsOneWidget);
+      expect(find.textContaining('Sensitive Source'), findsNothing);
     },
   );
 }

@@ -45,6 +45,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     ref.invalidate(repositoriesListProvider);
     ref.invalidate(enabledPluginsProvider);
     ref.invalidate(availablePluginsProvider);
+    ref.invalidate(sourceUpdateCheckProvider);
     if (repoUrl != null) {
       ref.invalidate(repoPluginsProvider(repoUrl));
     }
@@ -83,6 +84,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
   Future<Set<String>?> _showPluginSelectionDialog(
     SourceRepo repo, {
     Set<String>? initialSelectedIds,
+    Map<String, String>? oldVersionsById,
   }) async {
     final selected = <String>{
       if (initialSelectedIds != null)
@@ -154,10 +156,35 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          subtitle: Text(
-                            '${plugin.type.name.toUpperCase()} • v${plugin.version}',
-                            style: const TextStyle(fontSize: 11),
-                          ),
+                          subtitle: () {
+                            final oldVer = oldVersionsById?[plugin.id];
+                            final typeLabel = plugin.type.name.toUpperCase();
+                            if (oldVersionsById != null && oldVer == null) {
+                              return Text(
+                                '$typeLabel • Mới (v${plugin.version})',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Theme.of(ctx).colorScheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              );
+                            }
+                            if (oldVer != null &&
+                                oldVer.trim() != plugin.version.trim()) {
+                              return Text(
+                                '$typeLabel • v$oldVer → v${plugin.version}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Theme.of(ctx).colorScheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              );
+                            }
+                            return Text(
+                              '$typeLabel • v${plugin.version}',
+                              style: const TextStyle(fontSize: 11),
+                            );
+                          }(),
                           onChanged: (value) {
                             setDialogState(() {
                               if (value == true) {
@@ -292,6 +319,11 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
     setState(() => _syncingUrls.add(repo.url));
     try {
       final manager = ref.read(repoManagerProvider);
+      final existingPlugins =
+          await ref.read(repoPluginsProvider(repo.url).future);
+      final oldVersionsById = <String, String>{
+        for (final p in existingPlugins) p.pluginId: p.version,
+      };
       final fetched = await manager.fetchRepositoryManifest(
         repo.url,
         forceRefresh: true,
@@ -300,9 +332,6 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
 
       Set<String>? selectedIds;
       if (fetched.repo.plugins.length > 1) {
-        final existingPlugins =
-            await ref.read(repoPluginsProvider(repo.url).future);
-        if (!mounted) return;
         final initialIds = {
           for (final p in existingPlugins)
             if (p.enabled) p.pluginId,
@@ -311,6 +340,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
         selectedIds = await _showPluginSelectionDialog(
           fetched.repo,
           initialSelectedIds: initialIds,
+          oldVersionsById: oldVersionsById,
         );
         if (selectedIds == null || !mounted) {
           return;
@@ -326,8 +356,27 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
       _invalidatePluginProviders(repo.url);
       if (mounted) {
         final name = updated?.repoName ?? repo.repoName;
+        final syncedPlugins = updated?.plugins ?? fetched.repo.plugins;
+        final updatedDiffs = <String>[];
+        var newCount = 0;
+        for (final p in syncedPlugins) {
+          final oldVer = oldVersionsById[p.id];
+          if (oldVer == null) {
+            newCount++;
+          } else if (oldVer.trim() != p.version.trim()) {
+            updatedDiffs.add('${p.name} v$oldVer → v${p.version}');
+          }
+        }
+        final parts = <String>[
+          if (updatedDiffs.isNotEmpty)
+            'Cập nhật: ${updatedDiffs.take(3).join(', ')}${updatedDiffs.length > 3 ? '…' : ''}',
+          if (newCount > 0) '$newCount nguồn mới',
+        ];
+        final msg = parts.isEmpty
+            ? 'Synced "$name"'
+            : 'Synced "$name" (${parts.join(' • ')})';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Synced "$name"')),
+          SnackBar(content: Text(msg)),
         );
       }
     } catch (error) {
