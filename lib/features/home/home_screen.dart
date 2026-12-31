@@ -673,7 +673,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 }
                 return _SourceUpdateBanner(
                   changes: visibleChanges,
-                  onOpenRepositories: () => _navigate('/repositories'),
+                  onOpenRepositories: () =>
+                      _navigate('/sources?tab=repositories'),
                   onDismiss: () =>
                       setState(() => _sourceUpdateBannerDismissed = true),
                 );

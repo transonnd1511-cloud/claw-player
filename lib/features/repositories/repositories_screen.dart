@@ -14,7 +14,12 @@ import 'package:material_ui/material_ui.dart';
 /// synchronization, per-plugin JSON configuration overrides, and Playground
 /// access.
 class RepositoriesScreen extends ConsumerStatefulWidget {
-  const RepositoriesScreen({super.key});
+  const RepositoriesScreen({
+    super.key,
+    this.initialTabIndex = 0,
+  });
+
+  final int initialTabIndex;
 
   @override
   ConsumerState<RepositoriesScreen> createState() => _RepositoriesScreenState();
@@ -467,6 +472,7 @@ class _RepositoriesScreenState extends ConsumerState<RepositoriesScreen> {
 
     return DefaultTabController(
       length: 2,
+      initialIndex: widget.initialTabIndex.clamp(0, 1),
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Sources & Repositories'),

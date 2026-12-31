@@ -87,7 +87,10 @@ GoRouter createAppRouter({String initialLocation = '/home'}) {
             routes: [
               GoRoute(
                 path: '/sources',
-                builder: (context, state) => const RepositoriesScreen(),
+                builder: (context, state) => RepositoriesScreen(
+                  initialTabIndex:
+                      state.uri.queryParameters['tab'] == 'repositories' ? 1 : 0,
+                ),
               ),
             ],
           ),
