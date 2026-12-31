@@ -634,5 +634,83 @@ void main() {
         expect(openedChapterId, 'c2');
       },
     );
+
+    testWidgets(
+      'ComicReaderScreen supports RTL mode, page scrubber, mini status pill, and webtoon chapter footer',
+      (tester) async {
+        fakeRepo.onGetChapter = (pluginId, chapterId) async {
+          return ChapterContent(
+            type: 'comic',
+            images: [
+              ComicImage(url: 'https://img.example.com/$chapterId-1.jpg'),
+              ComicImage(url: 'https://img.example.com/$chapterId-2.jpg'),
+            ],
+          );
+        };
+
+        await tester.pumpWidget(
+          buildScope(
+            const ComicReaderScreen(
+              pluginId: 'comic-plugin',
+              itemId: 'comic-rtl',
+              itemTitle: 'Manga Title',
+              chapters: [
+                Chapter(id: 'ch-1', name: 'Chapter 1'),
+                Chapter(id: 'ch-2', name: 'Chapter 2'),
+              ],
+              initialChapterIndex: 0,
+              initialContent: ChapterContent(
+                type: 'comic',
+                images: [
+                  ComicImage(url: 'https://img.example.com/1.jpg'),
+                  ComicImage(url: 'https://img.example.com/2.jpg'),
+                  ComicImage(url: 'https://img.example.com/3.jpg'),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byKey(const Key('comic-page-scrubber')), findsOneWidget);
+        expect(
+          find.byKey(const Key('comic-download-chapter-button')),
+          findsOneWidget,
+        );
+
+        // Switch to RTL mode -> PageView with reverse=true.
+        await tester.tap(find.text('RTL'));
+        await tester.pumpAndSettle();
+        final pageView = tester.widget<PageView>(find.byType(PageView));
+        expect(pageView.reverse, isTrue);
+
+        // Hide chrome by tapping center-top area (outside the retry card) -> mini status pill appears.
+        await tester.tapAt(const Offset(400, 150));
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('comic-mini-status')), findsOneWidget);
+        expect(find.text('Chapter 1 • 1/3'), findsOneWidget);
+
+        // Restore chrome and switch back to Webtoon -> scroll to footer and tap next chapter.
+        await tester.tapAt(const Offset(400, 150));
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Webtoon'));
+        await tester.pumpAndSettle();
+
+        final footerNext =
+            find.byKey(const Key('comic-footer-next-chapter-button'));
+        await tester.scrollUntilVisible(
+          footerNext,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(footerNext, findsOneWidget);
+        await tester.tap(footerNext);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Chapter 2'), findsWidgets);
+      },
+    );
   });
 }

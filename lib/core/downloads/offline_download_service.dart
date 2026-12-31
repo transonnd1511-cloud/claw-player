@@ -304,6 +304,149 @@ class OfflineDownloadService extends ChangeNotifier {
     _cancelTokens[key]?.cancel('Cancelled by user');
   }
 
+  /// Downloads all pages of a comic chapter for offline reading.
+  Future<OfflineDownloadItem> downloadComicChapter({
+    required String pluginId,
+    required String itemId,
+    required String title,
+    required String chapterId,
+    required String chapterName,
+    String? posterUrl,
+    ChapterContent? directContent,
+  }) async {
+    await _loadIndex();
+    final key = entryKey(pluginId, itemId, chapterId);
+    final existing = getDownloadedEpisode(pluginId, itemId, chapterId);
+    if (existing != null) return existing;
+
+    final dir = await _resolveRootDir();
+    if (dir == null) {
+      throw StateError('Không truy cập được thư mục lưu trữ ngoại tuyến.');
+    }
+
+    final content =
+        directContent ?? await _pluginRepo.getChapter(pluginId, chapterId);
+    if (content.type != 'comic' || content.images.isEmpty) {
+      throw StateError('Chương truyện không có trang ảnh để tải.');
+    }
+
+    final hash = sha1.convert(utf8.encode(key)).toString().substring(0, 16);
+    final chapterDir = Directory(p.join(dir.path, 'comics', hash));
+    await chapterDir.create(recursive: true);
+
+    final cancelToken = CancelToken();
+    _cancelTokens[key] = cancelToken;
+    final totalPages = content.images.length;
+    _activeProgress[key] =
+        DownloadProgressState(receivedBytes: 0, totalBytes: totalPages);
+    notifyListeners();
+
+    try {
+      final localPaths = <String>[];
+      var totalBytes = 0;
+
+      for (var i = 0; i < totalPages; i++) {
+        if (cancelToken.isCancelled) {
+          throw DioException(
+            requestOptions: RequestOptions(path: content.images[i].url),
+            type: DioExceptionType.cancel,
+          );
+        }
+        final img = content.images[i];
+        final ext = _inferImageExtension(img.url);
+        final pagePath = p.join(
+          chapterDir.path,
+          '${i.toString().padLeft(4, '0')}$ext',
+        );
+        final tempPath = '$pagePath.part';
+        await _dio.download(
+          img.url,
+          tempPath,
+          cancelToken: cancelToken,
+          options: Options(
+            headers: img.headers.isEmpty ? null : img.headers,
+          ),
+        );
+        final tempFile = File(tempPath);
+        final targetFile = File(pagePath);
+        if (await targetFile.exists()) {
+          await targetFile.delete();
+        }
+        await tempFile.rename(pagePath);
+        totalBytes += await targetFile.length();
+        localPaths.add(pagePath);
+
+        _activeProgress[key] = DownloadProgressState(
+          receivedBytes: i + 1,
+          totalBytes: totalPages,
+        );
+        notifyListeners();
+      }
+
+      final manifestPath = p.join(chapterDir.path, 'manifest.json');
+      await File(manifestPath).writeAsString(
+        jsonEncode({'images': localPaths}),
+        flush: true,
+      );
+
+      final item = OfflineDownloadItem(
+        pluginId: pluginId,
+        itemId: itemId,
+        episodeId: chapterId,
+        title: title,
+        episodeName: chapterName,
+        posterUrl: posterUrl,
+        mediaType: 'comic',
+        localPath: manifestPath,
+        remoteUrl: chapterId,
+        sizeBytes: totalBytes,
+        downloadedAt: DateTime.now(),
+      );
+      _items[key] = item;
+      await _saveIndex();
+      return item;
+    } catch (e) {
+      if (await chapterDir.exists()) {
+        await chapterDir.delete(recursive: true);
+      }
+      rethrow;
+    } finally {
+      _cancelTokens.remove(key);
+      _activeProgress.remove(key);
+      notifyListeners();
+    }
+  }
+
+  /// Returns offline [ChapterContent] if [chapterId] was previously downloaded
+  /// and all local image files still exist.
+  Future<ChapterContent?> readOfflineComicChapter(
+    String pluginId,
+    String itemId,
+    String chapterId,
+  ) async {
+    await _loadIndex();
+    final item = getDownloadedEpisode(pluginId, itemId, chapterId);
+    if (item == null || item.mediaType != 'comic') return null;
+    try {
+      final raw = await File(item.localPath).readAsString();
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final list = decoded['images'];
+      if (list is! List || list.isEmpty) return null;
+      final images = <ComicImage>[];
+      for (final entry in list) {
+        final path = entry?.toString() ?? '';
+        if (path.isEmpty || !await File(path).exists()) {
+          return null;
+        }
+        images.add(ComicImage(url: path));
+      }
+      return ChapterContent(type: 'comic', images: images);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> deleteDownload(
     String pluginId,
     String itemId,
@@ -312,10 +455,7 @@ class OfflineDownloadService extends ChangeNotifier {
     final key = entryKey(pluginId, itemId, episodeId);
     final existing = _items.remove(key);
     if (existing != null) {
-      final file = File(existing.localPath);
-      if (await file.exists()) {
-        await file.delete();
-      }
+      await _deleteLocalAsset(existing);
       await _saveIndex();
       notifyListeners();
     }
@@ -326,14 +466,33 @@ class OfflineDownloadService extends ChangeNotifier {
       token.cancel('Cleared all downloads');
     }
     for (final item in _items.values) {
-      final file = File(item.localPath);
-      if (await file.exists()) {
-        await file.delete();
-      }
+      await _deleteLocalAsset(item);
     }
     _items.clear();
     await _saveIndex();
     notifyListeners();
+  }
+
+  Future<void> _deleteLocalAsset(OfflineDownloadItem item) async {
+    final file = File(item.localPath);
+    if (item.mediaType == 'comic') {
+      final dir = file.parent;
+      if (await dir.exists()) {
+        await dir.delete(recursive: true);
+      }
+      return;
+    }
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+
+  String _inferImageExtension(String url) {
+    final clean = url.split('?').first.split('#').first.toLowerCase();
+    for (final ext in const ['.webp', '.png', '.jpeg', '.jpg', '.gif']) {
+      if (clean.endsWith(ext)) return ext;
+    }
+    return '.jpg';
   }
 
   String _inferExtension(String url, String mediaType) {

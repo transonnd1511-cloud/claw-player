@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/platform/device_control.dart';
@@ -14,6 +15,41 @@ import 'package:material_ui/material_ui.dart';
 enum ComicReadMode {
   webtoon,
   paged,
+  rtl,
+}
+
+bool _isRemoteImageUrl(String url) {
+  final lower = url.trim().toLowerCase();
+  return lower.startsWith('http://') || lower.startsWith('https://');
+}
+
+ImageProvider<Object> _resolveComicImageProvider(
+  ComicImage image,
+  int cacheWidth,
+) {
+  final baseProvider = _isRemoteImageUrl(image.url)
+      ? NetworkImage(
+          image.url,
+          headers: image.headers.isEmpty ? null : image.headers,
+        ) as ImageProvider<Object>
+      : FileImage(File(image.url)) as ImageProvider<Object>;
+  return ResizeImage.resizeIfNeeded(cacheWidth, null, baseProvider);
+}
+
+void _toggleDoubleTapZoom(
+  TransformationController controller,
+  Offset localPosition,
+) {
+  if (controller.value.getMaxScaleOnAxis() > 1.05) {
+    controller.value = Matrix4.identity();
+    return;
+  }
+  const zoomScale = 2.2;
+  final dx = -localPosition.dx * (zoomScale - 1);
+  final dy = -localPosition.dy * (zoomScale - 1);
+  controller.value = Matrix4.identity()
+    ..translateByDouble(dx, dy, 0, 1)
+    ..scaleByDouble(zoomScale, zoomScale, 1, 1);
 }
 
 /// Navigation payload passed to `/reader/comic` via `GoRouter` `extra`.
@@ -121,6 +157,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
   bool _keepScreenOn = true;
   bool _volumeKeysEnabled = true;
   String? _chapterError;
+  Offset? _webtoonTapDownPosition;
 
   Chapter? get _currentChapter {
     if (widget.chapters.isEmpty) return null;
@@ -173,10 +210,26 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
       AppPreferences.keyReaderVolumeKeys,
       defaultValue: true,
     );
+    final savedModeName = await prefs.readStringSetting(
+      AppPreferences.keyComicReadMode,
+    );
+    final savedMode = ComicReadMode.values.where(
+      (m) => m.name == savedModeName,
+    );
     if (!mounted) return;
     setState(() {
       _keepScreenOn = keepOn;
       _volumeKeysEnabled = volumeKeys;
+      if (savedMode.isNotEmpty) {
+        _mode = savedMode.first;
+        if (_mode != ComicReadMode.webtoon) {
+          final initialPage = _currentContent.images.isEmpty
+              ? 0
+              : _currentPageIndex.clamp(0, _currentContent.images.length - 1);
+          _pageController.dispose();
+          _pageController = PageController(initialPage: initialPage);
+        }
+      }
     });
     unawaited(DeviceControl.setKeepScreenOn(keepOn));
   }
@@ -212,6 +265,14 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     if (_mode != ComicReadMode.webtoon || !_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (position.maxScrollExtent <= 0) return;
+    final count = _currentContent.images.length;
+    if (count > 1) {
+      final ratio = (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0);
+      final estimatedPage = (ratio * (count - 1)).round();
+      if (estimatedPage != _currentPageIndex && mounted) {
+        setState(() => _currentPageIndex = estimatedPage);
+      }
+    }
     if (position.pixels >= position.maxScrollExtent * 0.75) {
       unawaited(_preloadNextChapter());
     }
@@ -233,14 +294,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
       if (img.url.trim().isEmpty || !_preloadedImageUrls.add(img.url)) {
         continue;
       }
-      final provider = ResizeImage.resizeIfNeeded(
-        cacheWidth,
-        null,
-        NetworkImage(
-          img.url,
-          headers: img.headers.isEmpty ? null : img.headers,
-        ),
-      );
+      final provider = _resolveComicImageProvider(img, cacheWidth);
       unawaited(
         precacheImage(
           provider,
@@ -320,7 +374,11 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     });
 
     try {
-      final content = await _pluginRepo.getChapter(widget.pluginId, target.id);
+      final offlineContent = await ref
+          .read(offlineDownloadServiceProvider)
+          .readOfflineComicChapter(widget.pluginId, widget.itemId, target.id);
+      final content = offlineContent ??
+          await _pluginRepo.getChapter(widget.pluginId, target.id);
       if (!mounted) return;
       _chapterCache[target.id] = content;
       _applyLoadedChapter(targetIndex, target, content);
@@ -367,7 +425,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
   void _switchMode(ComicReadMode nextMode) {
     if (_mode == nextMode) return;
     _webtoonTransformController.value = Matrix4.identity();
-    if (nextMode == ComicReadMode.paged) {
+    if (nextMode != ComicReadMode.webtoon) {
       final initialPage = _currentContent.images.isEmpty
           ? 0
           : _currentPageIndex.clamp(0, _currentContent.images.length - 1);
@@ -378,10 +436,102 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
       _mode = nextMode;
       _isZoomed = false;
     });
+    unawaited(
+      ref
+          .read(appPreferencesProvider)
+          .writeStringSetting(AppPreferences.keyComicReadMode, nextMode.name),
+    );
+  }
+
+  void _jumpToPage(int targetIndex) {
+    final images = _currentContent.images;
+    if (images.isEmpty) return;
+    final clamped = targetIndex.clamp(0, images.length - 1);
+    setState(() => _currentPageIndex = clamped);
+    _preloadUpcomingPages(clamped);
+    if (_mode == ComicReadMode.webtoon) {
+      if (_scrollController.hasClients &&
+          _scrollController.position.maxScrollExtent > 0 &&
+          images.length > 1) {
+        final targetOffset = _scrollController.position.maxScrollExtent *
+            (clamped / (images.length - 1));
+        _scrollController.jumpTo(targetOffset);
+      }
+    } else if (_pageController.hasClients) {
+      _pageController.jumpToPage(clamped);
+    }
+  }
+
+  Future<void> _downloadCurrentChapter() async {
+    final chapter = _currentChapter;
+    if (chapter == null) return;
+    final downloader = ref.read(offlineDownloadServiceProvider);
+    if (downloader.isDownloading(widget.pluginId, widget.itemId, chapter.id)) {
+      downloader.cancelDownload(widget.pluginId, widget.itemId, chapter.id);
+      return;
+    }
+    final existing =
+        downloader.getDownloadedEpisode(widget.pluginId, widget.itemId, chapter.id);
+    if (existing != null) {
+      await downloader.deleteDownload(widget.pluginId, widget.itemId, chapter.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Đã xóa bản tải ngoại tuyến ${chapter.name}')),
+      );
+      return;
+    }
+    try {
+      await downloader.downloadComicChapter(
+        pluginId: widget.pluginId,
+        itemId: widget.itemId,
+        title: widget.itemTitle,
+        chapterId: chapter.id,
+        chapterName: chapter.name,
+        posterUrl: widget.posterUrl,
+        directContent: _currentContent,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Đã tải xong ${chapter.name} để đọc ngoại tuyến')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Tải thất bại: $e')),
+      );
+    }
+  }
+
+  void _handleReaderTapUp(TapUpDetails details) {
+    if (_isZoomed || _isLoadingChapter || _chapterError != null) {
+      return;
+    }
+    final width = MediaQuery.sizeOf(context).width;
+    if (width <= 0) return;
+    final dx = details.localPosition.dx;
+    if (dx < width * 0.28) {
+      if (_mode == ComicReadMode.webtoon) {
+        _scrollVertical(-_keyboardScrollStep);
+      } else if (_mode == ComicReadMode.rtl) {
+        _handleNextStep();
+      } else {
+        _handlePrevStep();
+      }
+    } else if (dx > width * 0.72) {
+      if (_mode == ComicReadMode.webtoon) {
+        _scrollVertical(_keyboardScrollStep);
+      } else if (_mode == ComicReadMode.rtl) {
+        _handlePrevStep();
+      } else {
+        _handleNextStep();
+      }
+    } else {
+      setState(() => _showChrome = !_showChrome);
+    }
   }
 
   void _handleNextStep() {
-    if (_mode == ComicReadMode.paged) {
+    if (_mode != ComicReadMode.webtoon) {
       final pageCount = _currentContent.images.length;
       if (_currentPageIndex + 1 < pageCount) {
         final nextPage = _currentPageIndex + 1;
@@ -401,7 +551,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
   }
 
   void _handlePrevStep() {
-    if (_mode == ComicReadMode.paged) {
+    if (_mode != ComicReadMode.webtoon) {
       if (_currentPageIndex > 0) {
         final prevPage = _currentPageIndex - 1;
         if (_pageController.hasClients) {
@@ -516,6 +666,46 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     actions: [
+                      if (currentChapter != null)
+                        Consumer(
+                          builder: (context, ref, _) {
+                            final downloader =
+                                ref.watch(offlineDownloadServiceProvider);
+                            final isDownloading = downloader.isDownloading(
+                              widget.pluginId,
+                              widget.itemId,
+                              currentChapter.id,
+                            );
+                            final isDownloaded = downloader.getDownloadedEpisode(
+                                  widget.pluginId,
+                                  widget.itemId,
+                                  currentChapter.id,
+                                ) !=
+                                null;
+                            return IconButton(
+                              key: const Key('comic-download-chapter-button'),
+                              tooltip: isDownloading
+                                  ? 'Hủy tải chương'
+                                  : isDownloaded
+                                      ? 'Đã tải ngoại tuyến (chạm để xóa)'
+                                      : 'Tải chương đọc ngoại tuyến',
+                              onPressed: _downloadCurrentChapter,
+                              icon: isDownloading
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Icon(
+                                      isDownloaded
+                                          ? Icons.download_done_rounded
+                                          : Icons.download_outlined,
+                                    ),
+                            );
+                          },
+                        ),
                       IconButton(
                         key: const Key('comic-keep-screen-on'),
                         tooltip: _keepScreenOn
@@ -561,6 +751,11 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
                                   icon: Icon(Icons.auto_stories_outlined, size: 16),
                                   label: Text('Paged'),
                                 ),
+                                ButtonSegment<ComicReadMode>(
+                                  value: ComicReadMode.rtl,
+                                  icon: Icon(Icons.menu_book_outlined, size: 16),
+                                  label: Text('RTL'),
+                                ),
                               ],
                               selected: {_mode},
                               onSelectionChanged: (selection) {
@@ -572,9 +767,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
                             const Spacer(),
                             if (images.isNotEmpty)
                               Text(
-                                _mode == ComicReadMode.paged
-                                    ? 'Page ${_currentPageIndex + 1}/${images.length}'
-                                    : '${images.length} pages',
+                                'Page ${_currentPageIndex + 1}/${images.length}',
                                 style: Theme.of(context).textTheme.labelMedium,
                               ),
                           ],
@@ -583,69 +776,140 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
                     ),
                   )
                 : null,
-            body: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTapUp: (details) {
-                if (_isZoomed || _isLoadingChapter || _chapterError != null) {
-                  return;
-                }
-                final width = MediaQuery.sizeOf(context).width;
-                if (width <= 0) return;
-                final dx = details.localPosition.dx;
-                if (dx < width * 0.28) {
-                  if (_mode == ComicReadMode.webtoon) {
-                    _scrollVertical(-_keyboardScrollStep);
-                  } else {
-                    _handlePrevStep();
-                  }
-                } else if (dx > width * 0.72) {
-                  if (_mode == ComicReadMode.webtoon) {
-                    _scrollVertical(_keyboardScrollStep);
-                  } else {
-                    _handleNextStep();
-                  }
-                } else {
-                  setState(() => _showChrome = !_showChrome);
-                }
-              },
-              child: _buildReaderBody(context, images),
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onDoubleTapDown: _mode == ComicReadMode.webtoon
+                      ? (details) {
+                          _webtoonTapDownPosition = details.localPosition;
+                        }
+                      : null,
+                  onDoubleTap: _mode == ComicReadMode.webtoon
+                      ? () {
+                          final pos = _webtoonTapDownPosition ?? Offset.zero;
+                          _toggleDoubleTapZoom(_webtoonTransformController, pos);
+                        }
+                      : null,
+                  onTapUp:
+                      _mode == ComicReadMode.webtoon ? _handleReaderTapUp : null,
+                  child: _buildReaderBody(context, images, currentChapter),
+                ),
+                if (!_showChrome && images.isNotEmpty && currentChapter != null)
+                  Positioned(
+                    right: 12,
+                    bottom: 12,
+                    child: IgnorePointer(
+                      child: Container(
+                        key: const Key('comic-mini-status'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Text(
+                          '${currentChapter.name} • ${_currentPageIndex + 1}/${images.length}',
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
             bottomNavigationBar: _showChrome
                 ? BottomAppBar(
-              height: 60,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  TextButton.icon(
-                    key: const Key('comic-prev-chapter'),
-                    onPressed: _hasPreviousChapter && !_isLoadingChapter
-                        ? () => _goToChapter(_currentChapterIndex - 1)
-                        : null,
-                    icon: const Icon(Icons.chevron_left),
-                    label: const Text('Prev'),
-                  ),
-                  Expanded(
-                    child: Text(
-                      widget.chapters.isEmpty
-                          ? ''
-                          : 'Ch ${_currentChapterIndex + 1}/${widget.chapters.length}',
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelLarge,
+                    height: images.length > 1 ? 92 : 60,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
                     ),
-                  ),
-                  TextButton.icon(
-                    key: const Key('comic-next-chapter'),
-                    onPressed: _hasNextChapter && !_isLoadingChapter
-                        ? () => _goToChapter(_currentChapterIndex + 1)
-                        : null,
-                    icon: const Icon(Icons.chevron_right),
-                    label: const Text('Next'),
-                  ),
-                ],
-              ),
-            )
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (images.length > 1)
+                          SizedBox(
+                            height: 28,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: SliderTheme(
+                                    data: SliderTheme.of(context).copyWith(
+                                      trackHeight: 3,
+                                      thumbShape: const RoundSliderThumbShape(
+                                        enabledThumbRadius: 6,
+                                      ),
+                                      overlayShape:
+                                          const RoundSliderOverlayShape(
+                                        overlayRadius: 12,
+                                      ),
+                                    ),
+                                    child: Slider(
+                                      key: const Key('comic-page-scrubber'),
+                                      value: (_currentPageIndex + 1)
+                                          .clamp(1, images.length)
+                                          .toDouble(),
+                                      min: 1,
+                                      max: images.length.toDouble(),
+                                      divisions: images.length - 1,
+                                      onChanged: (value) =>
+                                          _jumpToPage(value.round() - 1),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${_currentPageIndex + 1}/${images.length}',
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        Row(
+                          children: [
+                            TextButton.icon(
+                              key: const Key('comic-prev-chapter'),
+                              onPressed:
+                                  _hasPreviousChapter && !_isLoadingChapter
+                                      ? () => _goToChapter(
+                                            _currentChapterIndex - 1,
+                                          )
+                                      : null,
+                              icon: const Icon(Icons.chevron_left),
+                              label: const Text('Prev'),
+                            ),
+                            Expanded(
+                              child: Text(
+                                widget.chapters.isEmpty
+                                    ? ''
+                                    : 'Ch ${_currentChapterIndex + 1}/${widget.chapters.length}',
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.labelLarge,
+                              ),
+                            ),
+                            TextButton.icon(
+                              key: const Key('comic-next-chapter'),
+                              onPressed: _hasNextChapter && !_isLoadingChapter
+                                  ? () => _goToChapter(_currentChapterIndex + 1)
+                                  : null,
+                              icon: const Icon(Icons.chevron_right),
+                              label: const Text('Next'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  )
                 : null,
           ),
         ),
@@ -653,7 +917,11 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     );
   }
 
-  Widget _buildReaderBody(BuildContext context, List<ComicImage> images) {
+  Widget _buildReaderBody(
+    BuildContext context,
+    List<ComicImage> images,
+    Chapter? currentChapter,
+  ) {
     if (_isLoadingChapter) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -702,9 +970,15 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
           physics: _isZoomed
               ? const NeverScrollableScrollPhysics()
               : const AlwaysScrollableScrollPhysics(),
-          itemCount: images.length,
+          itemCount: images.length + 1,
           itemBuilder: (context, index) {
+            if (index == images.length) {
+              return _buildWebtoonChapterFooter(context, currentChapter);
+            }
             _preloadUpcomingPages(index);
+            if (index >= images.length - 3) {
+              unawaited(_preloadNextChapter());
+            }
             return _ComicPageImage(
               image: images[index],
               pageNumber: index + 1,
@@ -717,6 +991,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
 
     return PageView.builder(
       controller: _pageController,
+      reverse: _mode == ComicReadMode.rtl,
       physics: _isZoomed
           ? const NeverScrollableScrollPhysics()
           : const PageScrollPhysics(),
@@ -732,6 +1007,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
         return _ZoomableComicPage(
           image: images[index],
           pageNumber: index + 1,
+          onTapUp: _handleReaderTapUp,
           onZoomChanged: (zoomed) {
             if (_isZoomed != zoomed && mounted) {
               setState(() => _isZoomed = zoomed);
@@ -741,17 +1017,83 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
       },
     );
   }
+
+  Widget _buildWebtoonChapterFooter(
+    BuildContext context,
+    Chapter? currentChapter,
+  ) {
+    final nextChapter = _hasNextChapter
+        ? widget.chapters[_currentChapterIndex + 1]
+        : null;
+    return Container(
+      key: const Key('comic-webtoon-chapter-footer'),
+      margin: const EdgeInsets.fromLTRB(16, 20, 16, 36),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade900,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            currentChapter != null
+                ? 'Đã hết ${currentChapter.name}'
+                : 'Đã hết chương',
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              if (_hasPreviousChapter)
+                OutlinedButton.icon(
+                  onPressed: _isLoadingChapter
+                      ? null
+                      : () => _goToChapter(_currentChapterIndex - 1),
+                  icon: const Icon(Icons.chevron_left, size: 18),
+                  label: const Text('Chương trước'),
+                ),
+              if (nextChapter != null)
+                FilledButton.icon(
+                  key: const Key('comic-footer-next-chapter-button'),
+                  onPressed: _isLoadingChapter
+                      ? null
+                      : () => _goToChapter(_currentChapterIndex + 1),
+                  icon: const Icon(Icons.chevron_right, size: 18),
+                  label: Text('Đọc tiếp: ${nextChapter.name}'),
+                )
+              else
+                const Text(
+                  'Đã đến chương mới nhất',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ZoomableComicPage extends StatefulWidget {
   const _ZoomableComicPage({
     required this.image,
     required this.pageNumber,
+    required this.onTapUp,
     required this.onZoomChanged,
   });
 
   final ComicImage image;
   final int pageNumber;
+  final GestureTapUpCallback onTapUp;
   final ValueChanged<bool> onZoomChanged;
 
   @override
@@ -761,6 +1103,7 @@ class _ZoomableComicPage extends StatefulWidget {
 class _ZoomableComicPageState extends State<_ZoomableComicPage> {
   final TransformationController _controller = TransformationController();
   bool _zoomed = false;
+  Offset? _doubleTapPosition;
 
   @override
   void initState() {
@@ -785,23 +1128,32 @@ class _ZoomableComicPageState extends State<_ZoomableComicPage> {
 
   @override
   Widget build(BuildContext context) {
-    return InteractiveViewer(
-      transformationController: _controller,
-      minScale: 1.0,
-      maxScale: 4.0,
-      panEnabled: _zoomed,
-      child: Center(
-        child: _ComicPageImage(
-          image: widget.image,
-          pageNumber: widget.pageNumber,
-          fit: BoxFit.contain,
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTapUp: _zoomed ? null : widget.onTapUp,
+      onDoubleTapDown: (details) => _doubleTapPosition = details.localPosition,
+      onDoubleTap: () => _toggleDoubleTapZoom(
+        _controller,
+        _doubleTapPosition ?? Offset.zero,
+      ),
+      child: InteractiveViewer(
+        transformationController: _controller,
+        minScale: 1.0,
+        maxScale: 4.0,
+        panEnabled: _zoomed,
+        child: Center(
+          child: _ComicPageImage(
+            image: widget.image,
+            pageNumber: widget.pageNumber,
+            fit: BoxFit.contain,
+          ),
         ),
       ),
     );
   }
 }
 
-class _ComicPageImage extends StatelessWidget {
+class _ComicPageImage extends StatefulWidget {
   const _ComicPageImage({
     required this.image,
     required this.pageNumber,
@@ -813,16 +1165,29 @@ class _ComicPageImage extends StatelessWidget {
   final BoxFit fit;
 
   @override
+  State<_ComicPageImage> createState() => _ComicPageImageState();
+}
+
+class _ComicPageImageState extends State<_ComicPageImage> {
+  int _retryToken = 0;
+
+  void _retryLoad(int cacheWidth) {
+    final provider = _resolveComicImageProvider(widget.image, cacheWidth);
+    PaintingBinding.instance.imageCache.evict(provider);
+    setState(() => _retryToken++);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final cacheWidth = (screenWidth * dpr).round().clamp(480, 1440);
+    final provider = _resolveComicImageProvider(widget.image, cacheWidth);
 
-    return Image.network(
-      image.url,
-      headers: image.headers.isEmpty ? null : image.headers,
-      fit: fit,
-      cacheWidth: cacheWidth,
+    return Image(
+      key: ValueKey('${widget.image.url}::$_retryToken'),
+      image: provider,
+      fit: widget.fit,
       filterQuality: FilterQuality.medium,
       loadingBuilder: (context, child, progress) {
         if (progress == null) return child;
@@ -839,24 +1204,28 @@ class _ComicPageImage extends StatelessWidget {
         );
       },
       errorBuilder: (context, error, stackTrace) {
-        return Container(
-          height: 220,
-          color: Colors.grey.shade900,
-          alignment: Alignment.center,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.broken_image_outlined,
-                color: Colors.white54,
-                size: 36,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Page $pageNumber failed to load',
-                style: const TextStyle(color: Colors.white54, fontSize: 12),
-              ),
-            ],
+        return InkWell(
+          key: Key('comic-page-retry-${widget.pageNumber}'),
+          onTap: () => _retryLoad(cacheWidth),
+          child: Container(
+            height: 220,
+            color: Colors.grey.shade900,
+            alignment: Alignment.center,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.refresh_rounded,
+                  color: Colors.white70,
+                  size: 36,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Trang ${widget.pageNumber} tải lỗi • Chạm để tải lại',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ],
+            ),
           ),
         );
       },

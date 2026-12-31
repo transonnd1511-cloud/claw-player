@@ -23,6 +23,7 @@ class AppPreferences {
   static const String keyUpdateAbiPreference = 'update_abi_preference';
   static const String keyDnsMode = 'dns_mode';
   static const String keyRepoOrder = 'repo_order';
+  static const String keyComicReadMode = 'comic_read_mode';
 
   final Future<Directory> Function()? _customDirectoryProvider;
 
