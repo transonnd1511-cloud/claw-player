@@ -103,30 +103,30 @@
       "id": "viet69",
       "name": "Viet69",
       "type": "movie",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "isExtended": true,
-      "iconUrl": "https://viet69.menu/favicon.ico",
+      "iconUrl": "https://viet69.be/favicon.ico",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/viet69_plugin.js",
       "config": {
-        "baseUrl": "https://viet69.menu",
+        "baseUrl": "https://viet69.be",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        "referer": "https://viet69.menu/"
+        "referer": "https://viet69.be/"
       }
     },
     {
       "id": "viet69_tiktok",
       "name": "Viet69 TikTok",
       "type": "short",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "isExtended": true,
-      "iconUrl": "https://viet69.menu/favicon.ico",
+      "iconUrl": "https://viet69.be/favicon.ico",
       "format": "js",
       "entryUrl": "https://raw.githubusercontent.com/transonnd1511-cloud/claw-player/sources-extended/plugins/viet69_tiktok.js",
       "config": {
-        "baseUrl": "https://viet69.menu",
+        "baseUrl": "https://viet69.be",
         "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        "referer": "https://viet69.menu/"
+        "referer": "https://viet69.be/"
       }
     },
     {
@@ -163,7 +163,7 @@
       "id": "heovl",
       "name": "HeoVL",
       "type": "movie",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "isExtended": true,
       "iconUrl": "https://heovl.im/resize/50/2024/05/09/3aecc32e86cf3a79a98ed9f567354ab1fdd5d5355ddefdbb24855553b519a396.png",
       "format": "js",

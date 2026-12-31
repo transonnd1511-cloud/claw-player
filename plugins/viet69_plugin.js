@@ -5,12 +5,12 @@
 function getConfig() {
   const cfg = typeof Claw !== 'undefined' && Claw.config ? Claw.config : {};
   return {
-    baseUrl: String(cfg.baseUrl || 'https://viet69.menu').replace(/\/+$/, ''),
+    baseUrl: String(cfg.baseUrl || 'https://viet69.be').replace(/\/+$/, ''),
     userAgent: String(
       cfg.userAgent ||
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
     ),
-    referer: String(cfg.referer || 'https://viet69.menu/'),
+    referer: String(cfg.referer || 'https://viet69.be/'),
   };
 }
 
@@ -249,24 +249,35 @@ async function getDetail(id) {
 }
 
 async function resolveVideoEmbed(baseUrl, movieId, dataType, pageUrl, userAgent) {
-  const endpoint =
-    String(dataType) === '10'
-      ? `${baseUrl}/get.xvideo.php`
-      : `${baseUrl}/get.video.php`;
+  const path =
+    String(dataType) === '10' ? '/get.xvideo.php' : '/get.video.php';
   const body = `movie_id=${encodeURIComponent(movieId)}&type=${encodeURIComponent(dataType)}&index=1`;
-  const res = await Claw.http.post(endpoint, body, {
-    'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-    'X-Requested-With': 'XMLHttpRequest',
-    'User-Agent': userAgent,
-    Referer: pageUrl,
-  });
-  if (res.status < 200 || res.status >= 300) {
-    throw new Error(`${endpoint} returned HTTP ${res.status}`);
+  const bases = [baseUrl];
+  if (baseUrl !== 'https://viet69.be') {
+    bases.push('https://viet69.be');
   }
-  const html = typeof res.body === 'string' ? res.body : String(res.body || '');
-  const iframeMatch = html.match(/<iframe[^>]+src=["']([^"']+)["']/i);
-  if (iframeMatch) {
-    return normalizeUrl(iframeMatch[1], baseUrl);
+
+  let lastStatus = null;
+  for (const host of bases) {
+    const endpoint = `${host}${path}`;
+    const res = await Claw.http.post(endpoint, body, {
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      'X-Requested-With': 'XMLHttpRequest',
+      'User-Agent': userAgent,
+      Referer: pageUrl,
+    });
+    if (res.status < 200 || res.status >= 300) {
+      lastStatus = `${endpoint} returned HTTP ${res.status}`;
+      continue;
+    }
+    const html = typeof res.body === 'string' ? res.body : String(res.body || '');
+    const iframeMatch = html.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+    if (iframeMatch) {
+      return normalizeUrl(iframeMatch[1], host);
+    }
+  }
+  if (lastStatus) {
+    throw new Error(lastStatus);
   }
   return null;
 }
