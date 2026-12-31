@@ -22,7 +22,6 @@ Future<void> configureAndroidMpvPlayer(
     await platform.setProperty('cache-secs', '$cacheSecs');
     await platform.setProperty('demuxer-max-bytes', demuxerMaxBytes);
     await platform.setProperty('demuxer-readahead-secs', '20');
-    await platform.setProperty('hr-seek', 'yes');
   } catch (_) {
     // Ignore property errors on unsupported or mocked player backends.
   }

@@ -210,10 +210,15 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
       }
       if (!mounted) return;
 
-      final resumeSeconds =
-          _historyEntry?.lastEpisodeOrChapterId == episode.id
-              ? _historyEntry!.positionSeconds
-              : 0;
+      final resumeSeconds = _historyEntry != null &&
+              (_historyEntry!.lastEpisodeOrChapterId == episode.id ||
+                  (_historyEntry!.lastEpisodeOrChapterName != null &&
+                      _historyEntry!.lastEpisodeOrChapterName!
+                              .trim()
+                              .toLowerCase() ==
+                          episode.name.trim().toLowerCase()))
+          ? _historyEntry!.positionSeconds
+          : 0;
       final posterUrl = detail.posterUrl ?? widget.posterUrl;
 
       await ref.read(appDatabaseProvider).upsertHistory(

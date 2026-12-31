@@ -249,6 +249,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   Duration? _pendingSeekTarget;
   int _pendingSeekAttempts = 0;
   DateTime? _lastPendingSeekAt;
+  Timer? _pendingSeekRetryTimer;
   bool _androidMpvConfigured = false;
   Duration _lastValidPosition = Duration.zero;
   bool _hasRetriedCurrentStream = false;
@@ -437,9 +438,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           final pending = _pendingSeekTarget;
           if (pending != null) {
             if (position >= pending - const Duration(seconds: 20)) {
-              _pendingSeekTarget = null;
-              _pendingSeekAttempts = 0;
-              _lastPendingSeekAt = null;
+              _clearPendingSeek();
             } else {
               // Ignore pre-seek 0:00:xx emissions while waiting for resume seek to land.
               return;
@@ -559,11 +558,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
   }
 
+  void _clearPendingSeek() {
+    _pendingSeekRetryTimer?.cancel();
+    _pendingSeekRetryTimer = null;
+    _pendingSeekTarget = null;
+    _pendingSeekAttempts = 0;
+    _lastPendingSeekAt = null;
+  }
+
   void _tryApplyPendingSeek(mk.Player player, {bool force = false}) {
     final target = _pendingSeekTarget;
     if (target == null || target <= Duration.zero) return;
     if (_duration <= Duration.zero || target >= _duration) return;
-    if (_pendingSeekAttempts >= 3) return;
+    if (_pendingSeekAttempts >= 4) return;
     final lastAt = _lastPendingSeekAt;
     if (!force &&
         lastAt != null &&
@@ -571,8 +578,21 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       return;
     }
     _pendingSeekAttempts++;
-    _lastPendingSeekAt = DateTime.now();
+    final now = DateTime.now();
+    _lastPendingSeekAt = now;
+    _lastSeekAt = now;
     unawaited(player.seek(target));
+
+    _pendingSeekRetryTimer?.cancel();
+    if (_pendingSeekAttempts < 4) {
+      _pendingSeekRetryTimer = Timer(
+        const Duration(milliseconds: 1200),
+        () {
+          if (!mounted || _pendingSeekTarget == null) return;
+          _tryApplyPendingSeek(player, force: true);
+        },
+      );
+    }
   }
 
   Future<void> _openCurrentMedia({
@@ -822,9 +842,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
     final isRapidBurst = _relativeSeekDebounceTimer?.isActive ?? false;
     _lastSeekAt = DateTime.now();
-    _pendingSeekTarget = null;
-    _pendingSeekAttempts = 0;
-    _lastPendingSeekAt = null;
+    _clearPendingSeek();
     setState(() {
       _playbackError = null;
       _position = target;
@@ -2021,6 +2039,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     _sleepTimer?.cancel();
     _seekDebounceTimer?.cancel();
     _relativeSeekDebounceTimer?.cancel();
+    _pendingSeekRetryTimer?.cancel();
     for (final sub in _subscriptions) {
       sub.cancel();
     }
@@ -3213,9 +3232,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                           seconds: value.round(),
                                         );
                                         _lastSeekAt = DateTime.now();
-                                        _pendingSeekTarget = null;
-                                        _pendingSeekAttempts = 0;
-                                        _lastPendingSeekAt = null;
+                                        _clearPendingSeek();
                                         setState(() {
                                           _isScrubbing = false;
                                           _playbackError = null;
