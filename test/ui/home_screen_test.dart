@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/repo_manager/repo_manager_service.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/core/storage/app_preferences.dart';
 import 'package:claw_media/features/home/home_screen.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/device_layout.dart';
@@ -937,6 +938,93 @@ void main() {
       );
       expect(find.textContaining('KKPhim (v1.0.0 → v1.0.2)'), findsOneWidget);
       expect(find.textContaining('Sensitive Source'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'separates Continue Watching history between normal and extended sources',
+    (tester) async {
+      final localDb = AppDatabase(NativeDatabase.memory());
+      addTearDown(localDb.close);
+      final repo = _FakeHomePluginRepository()
+        ..customItems = const [MediaItem(id: 'm1', title: 'Item One')];
+
+      const normalRepoUrl = 'https://example.com/normal.json';
+      const extRepoUrl = 'https://example.com/source_repo_2.json';
+
+      final normalRepoRow = Repository(
+        url: normalRepoUrl,
+        repoId: 'normal',
+        repoName: 'Normal',
+        enabled: true,
+        rawManifestJson:
+            '{"schemaVersion":1,"repoId":"normal","repoName":"Normal","plugins":[{"id":"normal-movie","name":"Normal Movie","type":"movie","format":"js","version":"1.0.0","entryUrl":"https://example.com/n.js"}]}',
+      );
+      final extRepoRow = Repository(
+        url: extRepoUrl,
+        repoId: 'ext',
+        repoName: 'Extended',
+        enabled: true,
+        rawManifestJson:
+            '{"schemaVersion":1,"repoId":"ext","repoName":"Extended","isExtended":true,"showInContinueWatching":false,"plugins":[{"id":"ext-movie","name":"Ext Source","type":"movie","format":"js","version":"1.0.0","entryUrl":"https://example.com/e.js"}]}',
+      );
+
+      final extPlugin = PluginsCacheData(
+        repoUrl: extRepoUrl,
+        pluginId: 'ext-movie',
+        name: 'Ext Source',
+        type: 'movie',
+        format: 'js',
+        version: '1.0.0',
+        entryUrl: 'https://example.com/e.js',
+        scriptPayload: '',
+        defaultConfigJson: '{}',
+        enabled: true,
+      );
+
+      await localDb.upsertHistory(
+        pluginId: 'movie-plugin',
+        itemId: 'n1',
+        type: 'movie',
+        title: 'Normal Movie History',
+        positionSeconds: 120,
+      );
+      await localDb.upsertHistory(
+        pluginId: 'ext-movie',
+        itemId: 'e1',
+        type: 'movie',
+        title: 'Extended History Item',
+        positionSeconds: 240,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(localDb),
+            pluginRepositoryProvider.overrideWithValue(repo),
+            repositoriesListProvider.overrideWith(
+              (ref) async => [normalRepoRow, extRepoRow],
+            ),
+            enabledPluginsProvider.overrideWith(
+              (ref, _) async => [extPlugin],
+            ),
+            showExtendedSourcesProvider.overrideWith(
+              (ref) => PersistedBoolNotifier(
+                prefs: AppPreferences(),
+                key: AppPreferences.keyShowExtendedSources,
+              )..setEnabled(true),
+            ),
+            sourceUpdateCheckProvider.overrideWith(
+              (ref) async => SourceUpdateSummary.empty,
+            ),
+          ],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Extended History Item'), findsOneWidget);
+      expect(find.text('Normal Movie History'), findsNothing);
     },
   );
 }
