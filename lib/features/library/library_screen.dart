@@ -1,7 +1,9 @@
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/downloads/offline_download_service.dart';
 import 'package:claw_media/core/storage/app_database.dart';
+import 'package:claw_media/features/home/home_sections_view.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
+import 'package:claw_media/features/reader/comic_reader_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/tv_focus_card.dart';
 import 'package:claw_media/shared/models/media_models.dart';
 import 'package:drift/drift.dart' hide Column;
@@ -48,18 +50,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }) {
     final router = GoRouter.maybeOf(context);
     if (router == null) return;
-    final encodedId = Uri.encodeComponent(itemId);
-    switch (type) {
-      case 'movie':
-        router.push('/movie/$pluginId/$encodedId');
-        break;
-      case 'iptv':
-        router.push('/iptv/$pluginId');
-        break;
-      default:
-        router.push('/reader/$pluginId/$encodedId');
-        break;
-    }
+    router.push(buildMediaDetailRoute(pluginId, itemId, type));
   }
 
   Future<void> _removeHistoryEntry(WidgetRef ref, HistoryEntry entry) async {
@@ -214,6 +205,19 @@ class _HistoryTab extends ConsumerWidget {
   final ValueChanged<HistoryEntry> onRemove;
   final VoidCallback onClear;
 
+  String _formatHistoryProgress(HistoryEntry entry) {
+    if (entry.positionSeconds <= 0) return '';
+    switch (entry.type) {
+      case 'comic':
+        return 'Trang ${entry.positionSeconds + 1}';
+      case 'novel':
+      case 'iptv':
+        return '';
+      default:
+        final formatted = _formatPosition(entry.positionSeconds);
+        return formatted.isEmpty ? '' : 'Resume $formatted';
+    }
+  }
   String _formatPosition(int seconds) {
     if (seconds <= 0) return '';
     final duration = Duration(seconds: seconds);
@@ -293,13 +297,13 @@ class _HistoryTab extends ConsumerWidget {
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {
                   final entry = filtered[index];
-                  final positionLabel = _formatPosition(entry.positionSeconds);
+                  final positionLabel = _formatHistoryProgress(entry);
                   final progressParts = <String>[
                     entry.type.toUpperCase(),
                     if (entry.lastEpisodeOrChapterName != null &&
                         entry.lastEpisodeOrChapterName!.trim().isNotEmpty)
                       entry.lastEpisodeOrChapterName!,
-                    if (positionLabel.isNotEmpty) 'Resume $positionLabel',
+                    if (positionLabel.isNotEmpty) positionLabel,
                   ];
 
                   return Dismissible(
@@ -554,8 +558,55 @@ class _OfflineTab extends ConsumerWidget {
 
   Future<void> _playOffline(
     BuildContext context,
+    WidgetRef ref,
     OfflineDownloadItem item,
   ) async {
+    final historyEntries =
+        ref.read(historyListProvider).valueOrNull ?? const <HistoryEntry>[];
+    var savedPosition = 0;
+    for (final entry in historyEntries) {
+      if (entry.pluginId == item.pluginId &&
+          entry.itemId == item.itemId &&
+          entry.lastEpisodeOrChapterId == item.episodeId) {
+        savedPosition = entry.positionSeconds;
+        break;
+      }
+    }
+
+    if (item.mediaType == 'comic') {
+      final content = await ref
+          .read(offlineDownloadServiceProvider)
+          .readOfflineComicChapter(item.pluginId, item.itemId, item.episodeId);
+      if (!context.mounted) return;
+      final router = GoRouter.maybeOf(context);
+      if (content != null) {
+        final args = ComicReaderArgs(
+          pluginId: item.pluginId,
+          itemId: item.itemId,
+          itemTitle: item.title,
+          posterUrl: item.posterUrl,
+          chapters: [Chapter(id: item.episodeId, name: item.episodeName)],
+          initialChapterIndex: 0,
+          initialContent: content,
+          initialPageIndex: savedPosition,
+        );
+        if (router != null) {
+          await router.push('/reader/comic', extra: args);
+        } else {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ComicReaderScreen.fromArgs(args),
+            ),
+          );
+        }
+      } else {
+        router?.push(
+          buildMediaDetailRoute(item.pluginId, item.itemId, 'comic'),
+        );
+      }
+      return;
+    }
+
     final args = VideoPlayerArgs(
       title: item.title,
       streams: [
@@ -570,6 +621,7 @@ class _OfflineTab extends ConsumerWidget {
       episodeName: item.episodeName,
       posterUrl: item.posterUrl,
       mediaType: item.mediaType,
+      initialPositionSeconds: savedPosition,
     );
     final router = GoRouter.maybeOf(context);
     if (router != null) {
@@ -640,7 +692,7 @@ class _OfflineTab extends ConsumerWidget {
               final item = filtered[index];
               return Card(
                 child: TvFocusCard(
-                  onTap: () => _playOffline(context, item),
+                  onTap: () => _playOffline(context, ref, item),
                   child: ListTile(
                     leading: _PosterThumbnail(
                       posterUrl: item.posterUrl,

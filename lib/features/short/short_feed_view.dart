@@ -82,6 +82,13 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
   double? _scrubValueSeconds;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
+  Duration? _activeSeekTarget;
+  DateTime? _activeSeekExpiresAt;
+  Duration? _preSeekOriginPosition;
+  Timer? _stalePreSeekGuardTimer;
+  bool _isSeekCommandInFlight = false;
+  Duration? _queuedSeekTarget;
+  int _cumulativeSeekSeconds = 0;
   String? _playbackError;
   bool _showPlayPauseFeedback = false;
   Timer? _feedbackTimer;
@@ -161,15 +168,25 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
       final player = widget.playerFactory?.call() ?? mk.Player();
       final controller = widget.videoControllerFactory != null
           ? widget.videoControllerFactory!(player)
-          : (kIsWeb ? null : mkv.VideoController(player));
+          : (kIsWeb
+                ? null
+                : mkv.VideoController(
+                    player,
+                    configuration: mkv.VideoControllerConfiguration(
+                      enableHardwareAcceleration:
+                          defaultTargetPlatform != TargetPlatform.linux,
+                    ),
+                  ));
 
       _player = player;
       _videoController = controller;
       unawaited(
         configureAndroidMpvPlayer(
           player,
-          cacheSecs: 15,
-          demuxerMaxBytes: '24MiB',
+          cacheSecs: 20,
+          demuxerMaxBytes: '32MiB',
+          demuxerMaxBackBytes: '16MiB',
+          readaheadSecs: 15,
         ),
       );
 
@@ -188,6 +205,27 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
       _subscriptions.add(
         player.stream.position.listen((position) {
           if (!mounted || _isScrubbing) return;
+          final preOrigin = _preSeekOriginPosition;
+          if (preOrigin != null &&
+              (_stalePreSeekGuardTimer?.isActive ?? false) &&
+              (position - preOrigin).abs() <= const Duration(seconds: 3)) {
+            return;
+          }
+          final activeSeek = _activeSeekTarget;
+          if (activeSeek != null) {
+            final landed =
+                (position - activeSeek).abs() <= const Duration(seconds: 4);
+            final expired = _activeSeekExpiresAt != null &&
+                DateTime.now().isAfter(_activeSeekExpiresAt!) &&
+                !_isBuffering &&
+                !_isSeekCommandInFlight;
+            if (landed || expired) {
+              _activeSeekTarget = null;
+              _activeSeekExpiresAt = null;
+            } else {
+              return;
+            }
+          }
           setState(() => _position = position);
         }),
       );
@@ -224,6 +262,7 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
     WidgetsBinding.instance.removeObserver(this);
     _feedbackTimer?.cancel();
     _seekIndicatorTimer?.cancel();
+    _stalePreSeekGuardTimer?.cancel();
     for (final sub in _subscriptions) {
       unawaited(sub.cancel());
     }
@@ -372,12 +411,15 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
   }
 
   void _preloadAdjacent(int index) {
-    if (index + 1 < _items.length) {
-      unawaited(
-        _resolveStreamsForItem(_items[index + 1]).catchError(
-          (_) => const <StreamSource>[],
-        ),
-      );
+    for (var offset = 1; offset <= 2; offset++) {
+      final target = index + offset;
+      if (target < _items.length) {
+        unawaited(
+          _resolveStreamsForItem(_items[target]).catchError(
+            (_) => const <StreamSource>[],
+          ),
+        );
+      }
     }
     if (_hasNext && !_isLoadingMore && index >= _items.length - 3) {
       unawaited(_loadMore());
@@ -397,6 +439,12 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
       _isSpeedBoostActive = false;
       _position = Duration.zero;
       _duration = Duration.zero;
+      _activeSeekTarget = null;
+      _activeSeekExpiresAt = null;
+      _preSeekOriginPosition = null;
+      _stalePreSeekGuardTimer?.cancel();
+      _queuedSeekTarget = null;
+      _cumulativeSeekSeconds = 0;
       _activeStreams = const [];
       _activeStreamIndex = 0;
     });
@@ -505,28 +553,76 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
     }
   }
 
+  Future<void> _dispatchSeek(Duration target, {Duration? origin}) async {
+    final player = _player;
+    if (player == null) return;
+    if (origin != null && (target - origin).abs() > const Duration(seconds: 4)) {
+      _preSeekOriginPosition = origin;
+      _stalePreSeekGuardTimer?.cancel();
+      _stalePreSeekGuardTimer = Timer(const Duration(milliseconds: 600), () {
+        _preSeekOriginPosition = null;
+      });
+    }
+    final now = DateTime.now();
+    _activeSeekTarget = target;
+    _activeSeekExpiresAt = now.add(const Duration(milliseconds: 1600));
+    if (_isSeekCommandInFlight) {
+      _queuedSeekTarget = target;
+      return;
+    }
+    _isSeekCommandInFlight = true;
+    try {
+      var current = target;
+      while (true) {
+        _queuedSeekTarget = null;
+        await player.seek(current);
+        final next = _queuedSeekTarget;
+        if (next == null || !mounted) break;
+        current = next;
+        _activeSeekTarget = current;
+        _activeSeekExpiresAt =
+            DateTime.now().add(const Duration(milliseconds: 1600));
+      }
+    } catch (_) {
+      // Ignore transient seek failures while switching or buffering.
+    } finally {
+      _isSeekCommandInFlight = false;
+    }
+  }
+
   void _seekRelative(Duration offset) {
     final player = _player;
     if (player == null || _duration <= Duration.zero) return;
-    final rawTarget = _position + offset;
+    final base = _activeSeekTarget ?? _position;
+    final rawTarget = base + offset;
     final target = rawTarget < Duration.zero
         ? Duration.zero
         : (rawTarget > _duration ? _duration : rawTarget);
     setState(() => _position = target);
-    unawaited(player.seek(target));
+    unawaited(_dispatchSeek(target, origin: base));
   }
 
   void _triggerSeekWithFeedback(Duration offset) {
     if (_player == null || _duration <= Duration.zero) return;
+    final wasIndicatorActive = _seekIndicatorTimer?.isActive ?? false;
     _seekRelative(offset);
     _seekIndicatorTimer?.cancel();
-    final seconds = offset.inSeconds;
+    final delta = offset.inSeconds;
+    final isContinuing = wasIndicatorActive &&
+        ((_cumulativeSeekSeconds > 0 && delta > 0) ||
+            (_cumulativeSeekSeconds < 0 && delta < 0));
+    _cumulativeSeekSeconds =
+        isContinuing ? _cumulativeSeekSeconds + delta : delta;
+    final shown = _cumulativeSeekSeconds;
     setState(() {
-      _seekIndicatorText = seconds < 0 ? '${seconds}s' : '+${seconds}s';
+      _seekIndicatorText = shown < 0 ? '${shown}s' : '+${shown}s';
     });
-    _seekIndicatorTimer = Timer(const Duration(milliseconds: 700), () {
+    _seekIndicatorTimer = Timer(const Duration(milliseconds: 750), () {
       if (!mounted) return;
-      setState(() => _seekIndicatorText = null);
+      setState(() {
+        _seekIndicatorText = null;
+        _cumulativeSeekSeconds = 0;
+      });
     });
   }
 
@@ -552,11 +648,11 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowLeft) {
-      _seekRelative(const Duration(seconds: -5));
+      _triggerSeekWithFeedback(const Duration(seconds: -10));
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowRight) {
-      _seekRelative(const Duration(seconds: 5));
+      _triggerSeekWithFeedback(const Duration(seconds: 10));
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyM) {
@@ -954,9 +1050,10 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
       (entry) => entry.pluginId == widget.pluginId && entry.itemId == item.id,
     );
     final durationSeconds = _duration.inSeconds.toDouble();
+    final effectivePos = _activeSeekTarget ?? _position;
     final currentSeconds = _isScrubbing
-        ? (_scrubValueSeconds ?? _position.inSeconds.toDouble())
-        : _position.inSeconds.toDouble();
+        ? (_scrubValueSeconds ?? effectivePos.inSeconds.toDouble())
+        : effectivePos.inSeconds.toDouble();
     final clampedSeconds = durationSeconds > 0
         ? currentSeconds.clamp(0.0, durationSeconds)
         : 0.0;
@@ -1289,18 +1386,37 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
                                 setState(() => _scrubValueSeconds = v);
                               },
                               onChangeEnd: (v) {
+                                final origin = _position;
                                 final target = Duration(seconds: v.round());
                                 setState(() {
                                   _isScrubbing = false;
                                   _scrubValueSeconds = null;
                                   _position = target;
                                 });
-                                unawaited(_player?.seek(target));
+                                unawaited(_dispatchSeek(target, origin: origin));
                               },
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        IconButton(
+                          key: const Key('short-feed-forward-10s-button'),
+                          tooltip: 'Tua tới 10s',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _triggerSeekWithFeedback(
+                            const Duration(seconds: 10),
+                          ),
+                          icon: const Icon(
+                            Icons.forward_10,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
                         Text(
                           '${_formatDuration(Duration(seconds: clampedSeconds.round()))} / ${_formatDuration(_duration)}',
                           style: const TextStyle(

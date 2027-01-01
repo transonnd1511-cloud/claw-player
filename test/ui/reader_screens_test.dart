@@ -712,5 +712,56 @@ void main() {
         expect(find.textContaining('Chapter 2'), findsWidgets);
       },
     );
+
+    testWidgets(
+      'Webtoon mode tracks visible RenderBox page accurately and preserves page across mode switches',
+      (tester) async {
+        await tester.pumpWidget(
+          buildScope(
+            ComicReaderScreen(
+              pluginId: 'comic-plugin',
+              itemId: 'comic-webtoon-pages',
+              itemTitle: 'Webtoon Smoothness',
+              chapters: const [Chapter(id: 'ch-1', name: 'Chapter 1')],
+              initialChapterIndex: 0,
+              initialContent: ChapterContent(
+                type: 'comic',
+                images: [
+                  for (var i = 1; i <= 10; i++)
+                    ComicImage(url: 'https://img.example.com/strip-$i.jpg'),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Page 1/10'), findsOneWidget);
+
+        // Scroll down in Webtoon mode -> visible page updates monotonically without resetting to 1.
+        await tester.timedDrag(
+          find.byType(ListView),
+          const Offset(0, -550),
+          const Duration(milliseconds: 200),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Page 1/10'), findsNothing);
+
+        // Switch to Paged mode, jump explicitly to Page 5/10 via scrubber, then switch back to Webtoon -> preserves Page 5/10.
+        await tester.tap(find.text('Paged'));
+        await tester.pumpAndSettle();
+
+        final slider = find.byKey(const Key('comic-page-scrubber'));
+        expect(slider, findsOneWidget);
+        final sliderWidget = tester.widget<Slider>(slider);
+        sliderWidget.onChanged?.call(5);
+        await tester.pumpAndSettle();
+        expect(find.text('Page 5/10'), findsOneWidget);
+
+        await tester.tap(find.text('Webtoon'));
+        await tester.pumpAndSettle();
+        expect(find.text('Page 5/10'), findsOneWidget);
+      },
+    );
   });
 }

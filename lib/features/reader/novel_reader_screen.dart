@@ -219,7 +219,8 @@ class NovelReaderScreen extends ConsumerStatefulWidget {
   ConsumerState<NovelReaderScreen> createState() => _NovelReaderScreenState();
 }
 
-class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
+class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen>
+    with WidgetsBindingObserver {
   static const double _minFontSize = 12;
   static const double _maxFontSize = 32;
   static const double _minLineHeight = 1.2;
@@ -261,6 +262,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _db = ref.read(appDatabaseProvider);
     _pluginRepo = ref.read(pluginRepositoryProvider);
     _currentChapterIndex = widget.chapters.isEmpty
@@ -392,7 +394,17 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _scrollSaveTimer?.cancel();
+      unawaited(_saveHistory());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scrollSaveTimer?.cancel();
     _scrollController.removeListener(_onScroll);
     unawaited(DeviceControl.setKeepScreenOn(false));

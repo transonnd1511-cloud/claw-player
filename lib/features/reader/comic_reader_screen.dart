@@ -132,12 +132,15 @@ class ComicReaderScreen extends ConsumerStatefulWidget {
   ConsumerState<ComicReaderScreen> createState() => _ComicReaderScreenState();
 }
 
-class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
+class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen>
+    with WidgetsBindingObserver {
   static const double _keyboardScrollStep = 320;
+  static const double _defaultPageAspectRatio = 0.72;
 
   late final AppDatabase _db;
   late final PluginRepository _pluginRepo;
 
+  final GlobalKey _webtoonListKey = GlobalKey(debugLabel: 'comic-webtoon-list');
   final ScrollController _scrollController = ScrollController();
   final TransformationController _webtoonTransformController =
       TransformationController();
@@ -146,18 +149,23 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
   final Map<String, ChapterContent> _chapterCache = {};
   final Set<String> _preloadingChapterIds = {};
   final Set<String> _preloadedImageUrls = {};
+  final Map<String, double> _imageAspectRatios = {};
+  final Map<int, BuildContext> _mountedPageContexts = {};
 
   late int _currentChapterIndex;
   late ChapterContent _currentContent;
   ComicReadMode _mode = ComicReadMode.webtoon;
   int _currentPageIndex = 0;
   bool _isZoomed = false;
+  bool _isJumpingToPage = false;
+  bool _didInitialWebtoonJump = false;
   bool _isLoadingChapter = false;
   bool _showChrome = true;
   bool _keepScreenOn = true;
   bool _volumeKeysEnabled = true;
   String? _chapterError;
   Offset? _webtoonTapDownPosition;
+  Timer? _historySaveDebounce;
 
   Chapter? get _currentChapter {
     if (widget.chapters.isEmpty) return null;
@@ -173,6 +181,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _db = ref.read(appDatabaseProvider);
     _pluginRepo = ref.read(pluginRepositoryProvider);
     _currentChapterIndex = widget.chapters.isEmpty
@@ -194,9 +203,31 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     _webtoonTransformController.addListener(_onWebtoonTransformChanged);
     unawaited(_initReaderPrefs());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _preloadUpcomingPages(_currentPageIndex);
+      if (!mounted) return;
+      _preloadUpcomingPages(_currentPageIndex, count: 5);
+      if (_mode == ComicReadMode.webtoon &&
+          _currentPageIndex > 0 &&
+          !_didInitialWebtoonJump) {
+        _didInitialWebtoonJump = true;
+        _scrollWebtoonToPage(_currentPageIndex);
       }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _historySaveDebounce?.cancel();
+      unawaited(_saveHistory());
+    }
+  }
+
+  void _scheduleHistorySave() {
+    _historySaveDebounce?.cancel();
+    _historySaveDebounce = Timer(const Duration(milliseconds: 600), () {
+      if (!mounted) return;
+      unawaited(_saveHistory());
     });
   }
 
@@ -228,6 +259,13 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
               : _currentPageIndex.clamp(0, _currentContent.images.length - 1);
           _pageController.dispose();
           _pageController = PageController(initialPage: initialPage);
+        } else if (_currentPageIndex > 0 && !_didInitialWebtoonJump) {
+          _didInitialWebtoonJump = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _mode == ComicReadMode.webtoon) {
+              _scrollWebtoonToPage(_currentPageIndex);
+            }
+          });
         }
       }
     });
@@ -255,30 +293,127 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
 
   void _onWebtoonTransformChanged() {
     final zoomed =
-        _webtoonTransformController.value.getMaxScaleOnAxis() > 1.01;
+        _webtoonTransformController.value.getMaxScaleOnAxis() > 1.04;
     if (_isZoomed != zoomed && mounted) {
       setState(() => _isZoomed = zoomed);
     }
   }
 
-  void _onWebtoonScroll() {
-    if (_mode != ComicReadMode.webtoon || !_scrollController.hasClients) return;
-    final position = _scrollController.position;
-    if (position.maxScrollExtent <= 0) return;
-    final count = _currentContent.images.length;
-    if (count > 1) {
-      final ratio = (position.pixels / position.maxScrollExtent).clamp(0.0, 1.0);
-      final estimatedPage = (ratio * (count - 1)).round();
-      if (estimatedPage != _currentPageIndex && mounted) {
-        setState(() => _currentPageIndex = estimatedPage);
+  void _handleWebtoonInteractionEnd(ScaleEndDetails _) {
+    if (_webtoonTransformController.value.getMaxScaleOnAxis() < 1.08 &&
+        !_webtoonTransformController.value.isIdentity()) {
+      _webtoonTransformController.value = Matrix4.identity();
+    }
+  }
+
+  void _registerMountedPage(int index, BuildContext pageContext) {
+    _mountedPageContexts[index] = pageContext;
+  }
+
+  void _unregisterMountedPage(int index, BuildContext pageContext) {
+    if (_mountedPageContexts[index] == pageContext) {
+      _mountedPageContexts.remove(index);
+    }
+  }
+
+  double? _computeExactOffsetForMountedPage(int pageIndex) {
+    if (!_scrollController.hasClients) return null;
+    final pageCtx = _mountedPageContexts[pageIndex];
+    final viewportCtx = _webtoonListKey.currentContext;
+    if (pageCtx == null || viewportCtx == null) return null;
+    final pageObj = pageCtx.findRenderObject();
+    final viewportObj = viewportCtx.findRenderObject();
+    if (pageObj is! RenderBox ||
+        viewportObj is! RenderBox ||
+        !pageObj.attached ||
+        !viewportObj.attached ||
+        !pageObj.hasSize ||
+        !viewportObj.hasSize) {
+      return null;
+    }
+    final dyInViewport =
+        pageObj.localToGlobal(Offset.zero, ancestor: viewportObj).dy;
+    return _scrollController.offset + dyInViewport;
+  }
+
+  int? _resolveVisibleWebtoonPage(ScrollPosition position, int count) {
+    if (position.pixels <= 4.0) return 0;
+    if (position.maxScrollExtent > 0 &&
+        position.pixels >= position.maxScrollExtent - 16.0) {
+      return count - 1;
+    }
+
+    final viewportCtx = _webtoonListKey.currentContext;
+    final viewportObj = viewportCtx?.findRenderObject();
+    if (viewportObj is! RenderBox ||
+        !viewportObj.attached ||
+        !viewportObj.hasSize) {
+      return null;
+    }
+
+    final viewportHeight = viewportObj.size.height;
+    if (viewportHeight <= 0) return null;
+    final anchorY = viewportHeight * 0.35;
+
+    int? exactHit;
+    int? closestVisible;
+    var closestDistance = double.infinity;
+
+    for (final entry in _mountedPageContexts.entries) {
+      final idx = entry.key;
+      if (idx < 0 || idx >= count) continue;
+      final ro = entry.value.findRenderObject();
+      if (ro is! RenderBox || !ro.attached || !ro.hasSize) continue;
+      final top = ro.localToGlobal(Offset.zero, ancestor: viewportObj).dy;
+      final bottom = top + ro.size.height;
+      if (bottom <= 0 || top >= viewportHeight) continue;
+
+      if (top <= anchorY && bottom >= anchorY) {
+        exactHit = idx;
+        break;
+      }
+      final dist = top > anchorY ? (top - anchorY) : (anchorY - bottom);
+      if (dist < closestDistance) {
+        closestDistance = dist;
+        closestVisible = idx;
       }
     }
-    if (position.pixels >= position.maxScrollExtent * 0.75) {
+
+    return exactHit ?? closestVisible;
+  }
+
+  void _onWebtoonScroll() {
+    if (_mode != ComicReadMode.webtoon ||
+        !_scrollController.hasClients ||
+        _isJumpingToPage) {
+      return;
+    }
+    final position = _scrollController.position;
+    final count = _currentContent.images.length;
+    if (count > 1) {
+      final resolvedPage = _resolveVisibleWebtoonPage(position, count);
+      if (resolvedPage != null && resolvedPage != _currentPageIndex && mounted) {
+        setState(() => _currentPageIndex = resolvedPage);
+        _preloadUpcomingPages(resolvedPage, count: 5);
+        _scheduleHistorySave();
+      }
+    }
+    if (_currentPageIndex >= count - 3 ||
+        (position.maxScrollExtent > 0 &&
+            position.pixels >= position.maxScrollExtent * 0.78)) {
       unawaited(_preloadNextChapter());
     }
   }
 
-  void _preloadUpcomingPages(int fromIndex, {int count = 4}) {
+  void _recordImageAspectRatio(String url, double ratio) {
+    if (url.isEmpty || ratio <= 0 || !ratio.isFinite) return;
+    final clamped = ratio.clamp(0.12, 5.0);
+    final prev = _imageAspectRatios[url];
+    if (prev != null && (prev - clamped).abs() < 0.005) return;
+    _imageAspectRatios[url] = clamped;
+  }
+
+  void _preloadUpcomingPages(int fromIndex, {int count = 5}) {
     if (!mounted) return;
     final images = _currentContent.images;
     if (images.isEmpty) return;
@@ -287,7 +422,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final cacheWidth = (screenWidth * dpr).round().clamp(480, 1440);
 
-    final start = (fromIndex + 1).clamp(0, images.length);
+    final start = fromIndex.clamp(0, images.length);
     final end = (fromIndex + count + 1).clamp(0, images.length);
     for (var i = start; i < end; i++) {
       final img = images[i];
@@ -295,15 +430,23 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
         continue;
       }
       final provider = _resolveComicImageProvider(img, cacheWidth);
-      unawaited(
-        precacheImage(
-          provider,
-          context,
-          onError: (_, _) {
-            _preloadedImageUrls.remove(img.url);
-          },
-        ),
+      final stream = provider.resolve(createLocalImageConfiguration(context));
+      late final ImageStreamListener ratioListener;
+      ratioListener = ImageStreamListener(
+        (info, _) {
+          final w = info.image.width;
+          final h = info.image.height;
+          if (w > 0 && h > 0) {
+            _recordImageAspectRatio(img.url, w / h);
+          }
+          stream.removeListener(ratioListener);
+        },
+        onError: (_, _) {
+          _preloadedImageUrls.remove(img.url);
+          stream.removeListener(ratioListener);
+        },
       );
+      stream.addListener(ratioListener);
     }
   }
 
@@ -399,13 +542,16 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     Chapter target,
     ChapterContent content,
   ) {
+    _historySaveDebounce?.cancel();
     _webtoonTransformController.value = Matrix4.identity();
+    _isJumpingToPage = true;
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
     }
     if (_pageController.hasClients) {
       _pageController.jumpToPage(0);
     }
+    _mountedPageContexts.clear();
     _preloadedImageUrls.clear();
     setState(() {
       _currentChapterIndex = targetIndex;
@@ -416,26 +562,35 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
       _chapterError = null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _isJumpingToPage = false;
       if (mounted) {
-        _preloadUpcomingPages(0);
+        _preloadUpcomingPages(0, count: 5);
       }
     });
   }
 
   void _switchMode(ComicReadMode nextMode) {
     if (_mode == nextMode) return;
+    final preservedPage = _currentContent.images.isEmpty
+        ? 0
+        : _currentPageIndex.clamp(0, _currentContent.images.length - 1);
     _webtoonTransformController.value = Matrix4.identity();
     if (nextMode != ComicReadMode.webtoon) {
-      final initialPage = _currentContent.images.isEmpty
-          ? 0
-          : _currentPageIndex.clamp(0, _currentContent.images.length - 1);
       _pageController.dispose();
-      _pageController = PageController(initialPage: initialPage);
+      _pageController = PageController(initialPage: preservedPage);
     }
     setState(() {
       _mode = nextMode;
+      _currentPageIndex = preservedPage;
       _isZoomed = false;
     });
+    if (nextMode == ComicReadMode.webtoon && preservedPage > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _mode == ComicReadMode.webtoon) {
+          _scrollWebtoonToPage(preservedPage);
+        }
+      });
+    }
     unawaited(
       ref
           .read(appPreferencesProvider)
@@ -443,20 +598,72 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     );
   }
 
+  void _scrollWebtoonToPage(int targetIndex) {
+    final images = _currentContent.images;
+    if (images.isEmpty || !_scrollController.hasClients) return;
+    final clamped = targetIndex.clamp(0, images.length - 1);
+    _isJumpingToPage = true;
+
+    if (clamped == 0) {
+      _scrollController.jumpTo(0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _isJumpingToPage = false;
+      });
+      return;
+    }
+
+    final exactMounted = _computeExactOffsetForMountedPage(clamped);
+    if (exactMounted != null) {
+      final maxExt = _scrollController.position.maxScrollExtent;
+      _scrollController.jumpTo(exactMounted.clamp(0.0, maxExt));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _isJumpingToPage = false;
+      });
+      return;
+    }
+
+    final viewportWidth = MediaQuery.maybeSizeOf(context)?.width ?? 400.0;
+    var cumulativeOffset = 0.0;
+    for (var i = 0; i < clamped; i++) {
+      final ratio =
+          (_imageAspectRatios[images[i].url] ?? _defaultPageAspectRatio)
+              .clamp(0.12, 5.0);
+      cumulativeOffset += viewportWidth / ratio;
+    }
+
+    final maxExt = _scrollController.position.maxScrollExtent;
+    final initialTarget =
+        maxExt > 0 ? cumulativeOffset.clamp(0.0, maxExt) : cumulativeOffset;
+    _scrollController.jumpTo(initialTarget);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _mode != ComicReadMode.webtoon ||
+          !_scrollController.hasClients) {
+        _isJumpingToPage = false;
+        return;
+      }
+      final refined = _computeExactOffsetForMountedPage(clamped);
+      if (refined != null) {
+        final updatedMax = _scrollController.position.maxScrollExtent;
+        final targetOffset = refined.clamp(0.0, updatedMax);
+        if ((_scrollController.offset - targetOffset).abs() > 2.0) {
+          _scrollController.jumpTo(targetOffset);
+        }
+      }
+      _isJumpingToPage = false;
+    });
+  }
+
   void _jumpToPage(int targetIndex) {
     final images = _currentContent.images;
     if (images.isEmpty) return;
     final clamped = targetIndex.clamp(0, images.length - 1);
     setState(() => _currentPageIndex = clamped);
-    _preloadUpcomingPages(clamped);
+    _preloadUpcomingPages(clamped, count: 5);
+    _scheduleHistorySave();
     if (_mode == ComicReadMode.webtoon) {
-      if (_scrollController.hasClients &&
-          _scrollController.position.maxScrollExtent > 0 &&
-          images.length > 1) {
-        final targetOffset = _scrollController.position.maxScrollExtent *
-            (clamped / (images.length - 1));
-        _scrollController.jumpTo(targetOffset);
-      }
+      _scrollWebtoonToPage(clamped);
     } else if (_pageController.hasClients) {
       _pageController.jumpToPage(clamped);
     }
@@ -585,6 +792,8 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _historySaveDebounce?.cancel();
     _scrollController.removeListener(_onWebtoonScroll);
     _scrollController.dispose();
     _webtoonTransformController.removeListener(_onWebtoonTransformChanged);
@@ -960,31 +1169,41 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
     }
 
     if (_mode == ComicReadMode.webtoon) {
-      return InteractiveViewer(
-        transformationController: _webtoonTransformController,
-        minScale: 1.0,
-        maxScale: 4.0,
-        panEnabled: _isZoomed,
-        child: ListView.builder(
-          controller: _scrollController,
-          physics: _isZoomed
-              ? const NeverScrollableScrollPhysics()
-              : const AlwaysScrollableScrollPhysics(),
-          itemCount: images.length + 1,
-          itemBuilder: (context, index) {
-            if (index == images.length) {
-              return _buildWebtoonChapterFooter(context, currentChapter);
-            }
-            _preloadUpcomingPages(index);
-            if (index >= images.length - 3) {
-              unawaited(_preloadNextChapter());
-            }
-            return _ComicPageImage(
-              image: images[index],
-              pageNumber: index + 1,
-              fit: BoxFit.fitWidth,
-            );
-          },
+      return SizedBox.expand(
+        key: _webtoonListKey,
+        child: InteractiveViewer(
+          transformationController: _webtoonTransformController,
+          minScale: 1.0,
+          maxScale: 4.0,
+          panEnabled: _isZoomed,
+          onInteractionEnd: _handleWebtoonInteractionEnd,
+          child: ListView.builder(
+            controller: _scrollController,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(1800),
+            physics: _isZoomed
+                ? const NeverScrollableScrollPhysics()
+                : const AlwaysScrollableScrollPhysics(),
+            itemCount: images.length + 1,
+            itemBuilder: (context, index) {
+              if (index == images.length) {
+                return _buildWebtoonChapterFooter(context, currentChapter);
+              }
+              final img = images[index];
+              return _WebtoonPageMountTracker(
+                pageIndex: index,
+                onMounted: _registerMountedPage,
+                onUnmounted: _unregisterMountedPage,
+                child: _ComicPageImage(
+                  image: img,
+                  pageNumber: index + 1,
+                  fit: BoxFit.fitWidth,
+                  knownAspectRatio: _imageAspectRatios[img.url],
+                  onAspectRatioResolved: (ratio) =>
+                      _recordImageAspectRatio(img.url, ratio),
+                ),
+              );
+            },
+          ),
         ),
       );
     }
@@ -998,15 +1217,20 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
       itemCount: images.length,
       onPageChanged: (index) {
         setState(() => _currentPageIndex = index);
-        _preloadUpcomingPages(index);
+        _preloadUpcomingPages(index, count: 5);
+        _scheduleHistorySave();
         if (index >= images.length - 2) {
           unawaited(_preloadNextChapter());
         }
       },
       itemBuilder: (context, index) {
+        final img = images[index];
         return _ZoomableComicPage(
-          image: images[index],
+          image: img,
           pageNumber: index + 1,
+          knownAspectRatio: _imageAspectRatios[img.url],
+          onAspectRatioResolved: (ratio) =>
+              _recordImageAspectRatio(img.url, ratio),
           onTapUp: _handleReaderTapUp,
           onZoomChanged: (zoomed) {
             if (_isZoomed != zoomed && mounted) {
@@ -1083,18 +1307,78 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen> {
   }
 }
 
+class _WebtoonPageMountTracker extends StatefulWidget {
+  const _WebtoonPageMountTracker({
+    required this.pageIndex,
+    required this.onMounted,
+    required this.onUnmounted,
+    required this.child,
+  });
+
+  final int pageIndex;
+  final void Function(int index, BuildContext context) onMounted;
+  final void Function(int index, BuildContext context) onUnmounted;
+  final Widget child;
+
+  @override
+  State<_WebtoonPageMountTracker> createState() =>
+      _WebtoonPageMountTrackerState();
+}
+
+class _WebtoonPageMountTrackerState extends State<_WebtoonPageMountTracker> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMounted(widget.pageIndex, context);
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    widget.onMounted(widget.pageIndex, context);
+  }
+
+  @override
+  void didUpdateWidget(covariant _WebtoonPageMountTracker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pageIndex != widget.pageIndex) {
+      oldWidget.onUnmounted(oldWidget.pageIndex, context);
+      widget.onMounted(widget.pageIndex, context);
+    }
+  }
+
+  @override
+  void deactivate() {
+    widget.onUnmounted(widget.pageIndex, context);
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    widget.onUnmounted(widget.pageIndex, context);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class _ZoomableComicPage extends StatefulWidget {
   const _ZoomableComicPage({
     required this.image,
     required this.pageNumber,
     required this.onTapUp,
     required this.onZoomChanged,
+    this.knownAspectRatio,
+    this.onAspectRatioResolved,
   });
 
   final ComicImage image;
   final int pageNumber;
   final GestureTapUpCallback onTapUp;
   final ValueChanged<bool> onZoomChanged;
+  final double? knownAspectRatio;
+  final ValueChanged<double>? onAspectRatioResolved;
 
   @override
   State<_ZoomableComicPage> createState() => _ZoomableComicPageState();
@@ -1112,10 +1396,17 @@ class _ZoomableComicPageState extends State<_ZoomableComicPage> {
   }
 
   void _handleChange() {
-    final zoomed = _controller.value.getMaxScaleOnAxis() > 1.01;
+    final zoomed = _controller.value.getMaxScaleOnAxis() > 1.04;
     if (_zoomed != zoomed) {
       setState(() => _zoomed = zoomed);
       widget.onZoomChanged(zoomed);
+    }
+  }
+
+  void _handleInteractionEnd(ScaleEndDetails _) {
+    if (_controller.value.getMaxScaleOnAxis() < 1.08 &&
+        !_controller.value.isIdentity()) {
+      _controller.value = Matrix4.identity();
     }
   }
 
@@ -1141,11 +1432,14 @@ class _ZoomableComicPageState extends State<_ZoomableComicPage> {
         minScale: 1.0,
         maxScale: 4.0,
         panEnabled: _zoomed,
+        onInteractionEnd: _handleInteractionEnd,
         child: Center(
           child: _ComicPageImage(
             image: widget.image,
             pageNumber: widget.pageNumber,
             fit: BoxFit.contain,
+            knownAspectRatio: widget.knownAspectRatio,
+            onAspectRatioResolved: widget.onAspectRatioResolved,
           ),
         ),
       ),
@@ -1158,11 +1452,15 @@ class _ComicPageImage extends StatefulWidget {
     required this.image,
     required this.pageNumber,
     required this.fit,
+    this.knownAspectRatio,
+    this.onAspectRatioResolved,
   });
 
   final ComicImage image;
   final int pageNumber;
   final BoxFit fit;
+  final double? knownAspectRatio;
+  final ValueChanged<double>? onAspectRatioResolved;
 
   @override
   State<_ComicPageImage> createState() => _ComicPageImageState();
@@ -1170,11 +1468,75 @@ class _ComicPageImage extends StatefulWidget {
 
 class _ComicPageImageState extends State<_ComicPageImage> {
   int _retryToken = 0;
+  double? _localAspectRatio;
+  ImageStream? _imageStream;
+  ImageStreamListener? _streamListener;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _listenForDimensions();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ComicPageImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.image.url != widget.image.url) {
+      _localAspectRatio = null;
+      _listenForDimensions();
+    }
+  }
+
+  void _detachStreamListener() {
+    if (_imageStream != null && _streamListener != null) {
+      _imageStream!.removeListener(_streamListener!);
+    }
+    _imageStream = null;
+    _streamListener = null;
+  }
+
+  void _listenForDimensions() {
+    _detachStreamListener();
+    if (widget.image.url.trim().isEmpty) return;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cacheWidth = (screenWidth * dpr).round().clamp(480, 1440);
+    final provider = _resolveComicImageProvider(widget.image, cacheWidth);
+    final stream = provider.resolve(createLocalImageConfiguration(context));
+    final listener = ImageStreamListener(
+      (info, _) {
+        final w = info.image.width;
+        final h = info.image.height;
+        if (w > 0 && h > 0) {
+          final ratio = (w / h).clamp(0.12, 5.0);
+          widget.onAspectRatioResolved?.call(ratio);
+          if (mounted && _localAspectRatio == null) {
+            setState(() => _localAspectRatio = ratio);
+          }
+        }
+      },
+      onError: (_, _) {
+        // Handled by Image.errorBuilder.
+      },
+    );
+    _imageStream = stream;
+    _streamListener = listener;
+    stream.addListener(listener);
+  }
+
+  @override
+  void dispose() {
+    _detachStreamListener();
+    super.dispose();
+  }
 
   void _retryLoad(int cacheWidth) {
     final provider = _resolveComicImageProvider(widget.image, cacheWidth);
     PaintingBinding.instance.imageCache.evict(provider);
     setState(() => _retryToken++);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _listenForDimensions();
+    });
   }
 
   @override
@@ -1183,24 +1545,71 @@ class _ComicPageImageState extends State<_ComicPageImage> {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final cacheWidth = (screenWidth * dpr).round().clamp(480, 1440);
     final provider = _resolveComicImageProvider(widget.image, cacheWidth);
+    final knownRatio = widget.knownAspectRatio ?? _localAspectRatio;
 
     return Image(
       key: ValueKey('${widget.image.url}::$_retryToken'),
       image: provider,
       fit: widget.fit,
+      gaplessPlayback: true,
       filterQuality: FilterQuality.medium,
-      loadingBuilder: (context, child, progress) {
-        if (progress == null) return child;
-        return SizedBox(
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || frame != null) {
+          return child;
+        }
+        if (widget.fit == BoxFit.fitWidth && knownRatio != null) {
+          return AspectRatio(
+            aspectRatio: knownRatio.clamp(0.12, 5.0),
+            child: Container(
+              color: const Color(0xFF12141A),
+              alignment: Alignment.center,
+              child: Text(
+                'Trang ${widget.pageNumber}',
+                style: const TextStyle(
+                  color: Colors.white24,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          );
+        }
+        return Container(
           height: 240,
-          child: Center(
-            child: CircularProgressIndicator(
-              value: progress.expectedTotalBytes != null
-                  ? progress.cumulativeBytesLoaded /
-                      progress.expectedTotalBytes!
-                  : null,
+          color: const Color(0xFF12141A),
+          alignment: Alignment.center,
+          child: Text(
+            'Trang ${widget.pageNumber}',
+            style: const TextStyle(
+              color: Colors.white30,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
             ),
           ),
+        );
+      },
+      loadingBuilder: (context, child, progress) {
+        if (progress == null || progress.expectedTotalBytes == null) {
+          return child;
+        }
+        final fraction =
+            (progress.cumulativeBytesLoaded / progress.expectedTotalBytes!)
+                .clamp(0.0, 1.0);
+        return Stack(
+          alignment: Alignment.bottomCenter,
+          children: [
+            child,
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: LinearProgressIndicator(
+                value: fraction,
+                minHeight: 2,
+                backgroundColor: Colors.transparent,
+              ),
+            ),
+          ],
         );
       },
       errorBuilder: (context, error, stackTrace) {

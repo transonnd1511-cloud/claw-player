@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
@@ -98,7 +100,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
     final db = ref.read(appDatabaseProvider);
     try {
       final fav = await db.isFavorite(widget.pluginId, widget.itemId);
-      final entries = await db.getHistory(type: 'movie');
+      final entries = await db.getHistory();
       HistoryEntry? history;
       for (final entry in entries) {
         if (entry.pluginId == widget.pluginId &&
@@ -156,7 +158,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
       final nextState = await ref.read(appDatabaseProvider).toggleFavorite(
             pluginId: widget.pluginId,
             itemId: widget.itemId,
-            type: 'movie',
+            type: _resolvedMediaType(),
             title: effectiveTitle,
             posterUrl: effectivePoster,
           );
@@ -195,6 +197,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
       );
 
       final List<StreamSource> streams;
+      Future<StreamResult>? initialStreamFuture;
       if (offlineItem != null) {
         streams = [
           StreamSource(
@@ -203,10 +206,13 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
           ),
         ];
       } else {
-        final streamResult = await ref
-            .read(pluginRepositoryProvider)
-            .getStream(widget.pluginId, episode.id);
-        streams = streamResult.streams;
+        streams = const [];
+        final repo = ref.read(pluginRepositoryProvider);
+        initialStreamFuture = Future<StreamResult>.sync(
+          () => repo.getStream(widget.pluginId, episode.id),
+        );
+        // Guard against unhandled async rejection if caller unmounts before player awaits.
+        unawaited(initialStreamFuture.then((_) {}, onError: (_) {}));
       }
       if (!mounted) return;
 
@@ -246,6 +252,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
         initialPositionSeconds: resumeSeconds,
         episodes: serverEpisodes,
         initialEpisodeIndex: episodeIndex,
+        initialStreamFuture: initialStreamFuture,
       );
 
       setState(() => _resolvingEpisodeId = null);

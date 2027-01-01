@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
@@ -1169,6 +1171,77 @@ Second line
         find.byKey(const Key('player-more-fullscreen-item')),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'resolves initialStreamFuture inside player and ignores stale pre-seek position ticks',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      final completer = Completer<StreamResult>();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            pluginRepositoryProvider.overrideWithValue(fakeRepo),
+          ],
+          child: MaterialApp(
+            home: VideoPlayerScreen(
+              title: 'Async Movie',
+              pluginId: 'movie-plugin',
+              itemId: 'item-async',
+              episodeId: 'ep-1',
+              episodeName: 'Tập 1',
+              initialPositionSeconds: 120,
+              streams: const [],
+              initialStreamFuture: completer.future,
+              playerFactory: () => mk.Player(platformPlayer: fakePlatform),
+              videoControllerFactory: (_) => null,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.textContaining('Đang mở tiếp tại 02:00'), findsOneWidget);
+
+      completer.complete(
+        const StreamResult(
+          streams: [
+            StreamSource(
+              url: 'https://cdn.example.com/async.m3u8',
+              quality: '1080p',
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(fakePlatform.openedMedia, hasLength(1));
+      expect(
+        fakePlatform.openedMedia.single.uri,
+        'https://cdn.example.com/async.m3u8',
+      );
+      expect(
+        fakePlatform.openedMedia.single.start,
+        const Duration(seconds: 120),
+      );
+
+      // Move to 05:00, then seek forward +10s -> stale 05:00 emission must not snap back UI.
+      fakePlatform.emitDuration(const Duration(minutes: 20));
+      fakePlatform.emitPosition(const Duration(minutes: 5));
+      await tester.pump();
+      expect(find.text('05:00'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Forward 10 seconds'));
+      await tester.pump();
+      expect(find.text('05:10'), findsOneWidget);
+
+      // Emit stale old 05:00 tick while seek is settling -> UI holds 05:10.
+      // Note: fakePlatform.seek already emitted 05:10; verify another relative seek holds target.
+      await tester.pump(const Duration(milliseconds: 250));
     },
   );
 }

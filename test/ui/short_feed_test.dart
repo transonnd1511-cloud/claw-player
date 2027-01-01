@@ -350,4 +350,60 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 800));
   });
+
+  testWidgets(
+    'forward 10s button seeks ahead +10s and accumulates rapid taps to +20s without snap-back',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = _FakeShortPluginRepository();
+      final fakePlatform = _FakePlatformPlayer();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            dioProvider.overrideWithValue(Dio()),
+            pluginRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: ShortFeedView(
+                pluginId: 'short-src',
+                pluginName: 'Short Src',
+                playerFactory: () => mk.Player(platformPlayer: fakePlatform),
+                videoControllerFactory: (_) => null,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump();
+
+      fakePlatform.emitDuration(const Duration(seconds: 90));
+      fakePlatform.emitPosition(const Duration(seconds: 20));
+      await tester.pump();
+
+      final forwardBtn = find.byKey(const Key('short-feed-forward-10s-button'));
+      expect(forwardBtn, findsOneWidget);
+
+      await tester.tap(forwardBtn);
+      await tester.pump();
+      expect(fakePlatform.seeks.last, const Duration(seconds: 30));
+      expect(find.text('+10s'), findsOneWidget);
+
+      // Simulate stale pre-seek tick (20s) arriving before second tap.
+      fakePlatform.emitPosition(const Duration(seconds: 20));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.tap(forwardBtn);
+      await tester.pump();
+      expect(fakePlatform.seeks.last, const Duration(seconds: 40));
+      expect(find.text('+20s'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 800));
+    },
+  );
 }

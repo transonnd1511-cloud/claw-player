@@ -207,7 +207,20 @@ class HomeSectionsView extends ConsumerWidget {
 
   static String? _formatContinueSubtitle(HistoryEntry entry) {
     final chapterOrEp = entry.lastEpisodeOrChapterName?.trim();
-    final posLabel = _formatPosition(entry.positionSeconds);
+    final String posLabel;
+    switch (entry.type) {
+      case 'comic':
+        posLabel =
+            entry.positionSeconds > 0 ? 'Trang ${entry.positionSeconds + 1}' : '';
+        break;
+      case 'novel':
+      case 'iptv':
+        posLabel = '';
+        break;
+      default:
+        posLabel = _formatPosition(entry.positionSeconds);
+        break;
+    }
     final parts = <String>[
       if (chapterOrEp != null && chapterOrEp.isNotEmpty) chapterOrEp,
       if (posLabel.isNotEmpty) posLabel,

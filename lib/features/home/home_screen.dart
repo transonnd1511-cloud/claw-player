@@ -1755,20 +1755,34 @@ class _ContinueWatchingStrip extends StatelessWidget {
   final VoidCallback onViewAll;
   final VoidCallback onDismiss;
 
+  String _formatMediaTime(int seconds) {
+    final hours = seconds ~/ 3600;
+    final mins = (seconds % 3600) ~/ 60;
+    final secs = seconds % 60;
+    if (hours > 0) {
+      return '$hours:${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+    }
+    return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+  }
+
   String _subtitleFor(HistoryEntry entry) {
     final ep = entry.lastEpisodeOrChapterName?.trim();
-    if (ep != null && ep.isNotEmpty) {
-      if (entry.type == 'movie' && entry.positionSeconds > 0) {
-        final mins = entry.positionSeconds ~/ 60;
-        final secs = entry.positionSeconds % 60;
-        return '$ep • ${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
-      }
-      return ep;
+    final isTimedMedia = entry.type == 'movie' ||
+        entry.type == 'audiobook' ||
+        entry.type == 'bilingual' ||
+        entry.type == 'short';
+    String? progressText;
+    if (isTimedMedia && entry.positionSeconds > 0) {
+      progressText = _formatMediaTime(entry.positionSeconds);
+    } else if (entry.type == 'comic' && entry.positionSeconds > 0) {
+      progressText = 'Trang ${entry.positionSeconds + 1}';
     }
-    if (entry.type == 'movie' && entry.positionSeconds > 0) {
-      final mins = entry.positionSeconds ~/ 60;
-      final secs = entry.positionSeconds % 60;
-      return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+
+    if (ep != null && ep.isNotEmpty) {
+      return progressText != null ? '$ep • $progressText' : ep;
+    }
+    if (progressText != null) {
+      return progressText;
     }
     return entry.type.toUpperCase();
   }
