@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/player/android_mpv_config.dart';
+import 'package:claw_media/core/player/android_safe_player.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/features/player/video_player_screen.dart';
 import 'package:claw_media/shared/adaptive_ui/media_poster_image.dart';
@@ -165,7 +166,7 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
 
   void _initPlayer() {
     try {
-      final player = widget.playerFactory?.call() ?? mk.Player();
+      final player = widget.playerFactory?.call() ?? AndroidSafePlayer();
       final controller = widget.videoControllerFactory != null
           ? widget.videoControllerFactory!(player)
           : (kIsWeb
@@ -241,8 +242,11 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
           if (_autoNext) {
             unawaited(_advanceToNext());
           } else {
-            unawaited(_player?.seek(Duration.zero));
-            unawaited(_player?.play());
+            final activePlayer = _player;
+            if (activePlayer != null) {
+              unawaited(seekPlayerTo(activePlayer, Duration.zero));
+              unawaited(activePlayer.play());
+            }
           }
         }),
       );
@@ -575,7 +579,7 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
       var current = target;
       while (true) {
         _queuedSeekTarget = null;
-        await player.seek(current);
+        await seekPlayerTo(player, current);
         final next = _queuedSeekTarget;
         if (next == null || !mounted) break;
         current = next;
@@ -796,8 +800,9 @@ class _ShortFeedViewState extends ConsumerState<ShortFeedView>
       final resumeAt = _position;
       setState(() => _activeStreamIndex = picked);
       await _openStreamAt(picked, token: _playRequestToken);
-      if (resumeAt > Duration.zero) {
-        await _player?.seek(resumeAt);
+      final activePlayer = _player;
+      if (resumeAt > Duration.zero && activePlayer != null) {
+        await seekPlayerTo(activePlayer, resumeAt);
       }
     }
   }

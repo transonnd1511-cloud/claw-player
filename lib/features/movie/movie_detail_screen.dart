@@ -50,6 +50,27 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
   HistoryEntry? _historyEntry;
   String? _resolvingEpisodeId;
 
+  static String _normalizeEpisodeName(String raw) {
+    return raw.trim().toLowerCase().replaceAllMapped(
+          RegExp(r'\b0+(\d+)'),
+          (m) => m.group(1)!,
+        );
+  }
+
+  static bool _matchesHistoryEpisode(HistoryEntry? entry, Episode episode) {
+    if (entry == null) return false;
+    if (entry.lastEpisodeOrChapterId != null &&
+        entry.lastEpisodeOrChapterId == episode.id) {
+      return true;
+    }
+    final savedName = entry.lastEpisodeOrChapterName;
+    if (savedName != null && savedName.trim().isNotEmpty) {
+      return _normalizeEpisodeName(savedName) ==
+          _normalizeEpisodeName(episode.name);
+    }
+    return false;
+  }
+
   String _resolvedMediaType() {
     final plugins =
         ref.read(availablePluginsProvider(null)).valueOrNull ?? const [];
@@ -76,13 +97,13 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
   void _syncRangeToHistory() {
     if (_didAutoSelectHistoryRange) return;
     final detail = _detail;
-    final lastId = _historyEntry?.lastEpisodeOrChapterId;
-    if (detail == null || lastId == null || detail.servers.isEmpty) return;
+    final history = _historyEntry;
+    if (detail == null || history == null || detail.servers.isEmpty) return;
 
     final activeServerIndex =
         _selectedServerIndex.clamp(0, detail.servers.length - 1);
     final episodes = detail.servers[activeServerIndex].episodes;
-    final idx = episodes.indexWhere((e) => e.id == lastId);
+    final idx = episodes.indexWhere((e) => _matchesHistoryEpisode(history, e));
     if (idx >= 0) {
       _selectedEpisodeRangeIndex = idx ~/ _episodeRangeSize;
       _didAutoSelectHistoryRange = true;
@@ -216,18 +237,29 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
       }
       if (!mounted) return;
 
-      final resumeSeconds = _historyEntry != null &&
-              (_historyEntry!.lastEpisodeOrChapterId == episode.id ||
-                  (_historyEntry!.lastEpisodeOrChapterName != null &&
-                      _historyEntry!.lastEpisodeOrChapterName!
-                              .trim()
-                              .toLowerCase() ==
-                          episode.name.trim().toLowerCase()))
-          ? _historyEntry!.positionSeconds
+      final db = ref.read(appDatabaseProvider);
+      HistoryEntry? latestHistory = _historyEntry;
+      try {
+        final entries = await db.getHistory();
+        for (final entry in entries) {
+          if (entry.pluginId == widget.pluginId &&
+              entry.itemId == widget.itemId) {
+            latestHistory = entry;
+            break;
+          }
+        }
+        _historyEntry = latestHistory;
+      } catch (_) {
+        // Fall back to cached _historyEntry if fresh query fails.
+      }
+      if (!mounted) return;
+
+      final resumeSeconds = _matchesHistoryEpisode(latestHistory, episode)
+          ? latestHistory!.positionSeconds
           : 0;
       final posterUrl = detail.posterUrl ?? widget.posterUrl;
 
-      await ref.read(appDatabaseProvider).upsertHistory(
+      await db.upsertHistory(
             pluginId: widget.pluginId,
             itemId: widget.itemId,
             type: mediaType,
@@ -500,8 +532,10 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
       var targetIndex = 0;
       var matchedHistory = false;
       final lastId = _historyEntry?.lastEpisodeOrChapterId;
-      final lastName =
-          _historyEntry?.lastEpisodeOrChapterName?.trim().toLowerCase();
+      final rawLastName = _historyEntry?.lastEpisodeOrChapterName;
+      final lastName = rawLastName == null || rawLastName.trim().isEmpty
+          ? null
+          : _normalizeEpisodeName(rawLastName);
 
       int findIn(List<Episode> list) {
         if (lastId != null) {
@@ -510,7 +544,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
         }
         if (lastName != null && lastName.isNotEmpty) {
           final byName = list.indexWhere(
-            (e) => e.name.trim().toLowerCase() == lastName,
+            (e) => _normalizeEpisodeName(e.name) == lastName,
           );
           if (byName >= 0) return byName;
         }
@@ -781,7 +815,7 @@ class _MovieDetailScreenState extends ConsumerState<MovieDetailScreen> {
                     final episode = episodes[globalIndex];
                     final isResolving = _resolvingEpisodeId == episode.id;
                     final isLastWatched =
-                        _historyEntry?.lastEpisodeOrChapterId == episode.id;
+                        _matchesHistoryEpisode(_historyEntry, episode);
                     final downloadService =
                         ref.watch(offlineDownloadServiceProvider);
                     final isDownloading = downloadService.isDownloading(
@@ -936,6 +970,14 @@ class _MovieHeaderSection extends StatelessWidget {
   final String primaryPlayLabel;
   final VoidCallback? onResumeHistory;
 
+  static String _formatResumePosition(int seconds) {
+    if (seconds <= 0) return '';
+    final hours = seconds ~/ 3600;
+    final minutes = ((seconds % 3600) ~/ 60).toString().padLeft(2, '0');
+    final secs = (seconds % 60).toString().padLeft(2, '0');
+    return hours > 0 ? '$hours:$minutes:$secs' : '$minutes:$secs';
+  }
+
   @override
   Widget build(BuildContext context) {
     final posterUrl = detail.posterUrl ?? fallbackPosterUrl;
@@ -1012,17 +1054,26 @@ class _MovieHeaderSection extends StatelessWidget {
               ),
             if (historyEntry?.lastEpisodeOrChapterName != null &&
                 historyEntry!.lastEpisodeOrChapterName!.trim().isNotEmpty)
-              onResumeHistory != null
-                  ? ActionChip(
-                      key: const Key('movie-resume-chip'),
-                      avatar: const Icon(Icons.history, size: 16),
-                      label: Text('Last: ${historyEntry!.lastEpisodeOrChapterName!}'),
-                      onPressed: onResumeHistory,
-                    )
-                  : Chip(
-                      avatar: const Icon(Icons.history, size: 16),
-                      label: Text('Last: ${historyEntry!.lastEpisodeOrChapterName!}'),
-                    ),
+              Builder(
+                builder: (context) {
+                  final posLabel =
+                      _formatResumePosition(historyEntry!.positionSeconds);
+                  final chipLabel = posLabel.isEmpty
+                      ? 'Last: ${historyEntry!.lastEpisodeOrChapterName!}'
+                      : 'Last: ${historyEntry!.lastEpisodeOrChapterName!} • $posLabel';
+                  return onResumeHistory != null
+                      ? ActionChip(
+                          key: const Key('movie-resume-chip'),
+                          avatar: const Icon(Icons.history, size: 16),
+                          label: Text(chipLabel),
+                          onPressed: onResumeHistory,
+                        )
+                      : Chip(
+                          avatar: const Icon(Icons.history, size: 16),
+                          label: Text(chipLabel),
+                        );
+                },
+              ),
           ],
         ),
         if (detail.tags.isNotEmpty) ...[

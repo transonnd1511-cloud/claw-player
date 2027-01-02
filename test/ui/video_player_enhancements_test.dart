@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:claw_media/app/providers.dart';
+import 'package:claw_media/core/player/android_safe_player.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/player/player_episodes_sheet.dart';
@@ -78,6 +79,7 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
   final List<mk.SubtitleTrack> subtitleTracks = [];
   bool playing = false;
   int pauseCalls = 0;
+  bool suppressAutoEmitOnSeek = false;
 
   @override
   Future<void> open(mk.Playable playable, {bool play = true}) async {
@@ -115,6 +117,9 @@ class _FakePlatformPlayer extends mk.PlatformPlayer {
   @override
   Future<void> seek(Duration duration) async {
     seeks.add(duration);
+    if (suppressAutoEmitOnSeek) {
+      return;
+    }
     state = state.copyWith(position: duration);
     positionController.add(duration);
   }
@@ -1242,6 +1247,164 @@ Second line
       // Emit stale old 05:00 tick while seek is settling -> UI holds 05:10.
       // Note: fakePlatform.seek already emitted 05:10; verify another relative seek holds target.
       await tester.pump(const Duration(milliseconds: 250));
+    },
+  );
+
+  testWidgets(
+    'AndroidSafePlayer blocks spurious AndroidVideoController seek(Duration.zero) while allowing intentional seeks to 00:00',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      final safePlayer = AndroidSafePlayer(platformPlayer: fakePlatform);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            pluginRepositoryProvider.overrideWithValue(fakeRepo),
+          ],
+          child: MaterialApp(
+            home: VideoPlayerScreen(
+              title: 'Android Surface Movie',
+              pluginId: 'movie-plugin',
+              itemId: 'item-surface',
+              episodeId: 'ep-1',
+              episodeName: 'Tập 1',
+              initialPositionSeconds: 900,
+              streams: const [
+                StreamSource(
+                  url: 'https://cdn.example.com/1080p.m3u8',
+                  quality: '1080p',
+                ),
+              ],
+              playerFactory: () => safePlayer,
+              videoControllerFactory: (_) => null,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      fakePlatform.emitDuration(const Duration(minutes: 30));
+      await tester.pump();
+      expect(fakePlatform.seeks, contains(const Duration(seconds: 900)));
+
+      // Simulate AndroidVideoController.widListener() firing on first decoded
+      // video frame resize and again on portrait -> landscape rotation.
+      await safePlayer.seek(Duration.zero);
+      fakePlatform.emitPosition(const Duration(minutes: 20));
+      await tester.pump();
+      await safePlayer.seek(Duration.zero);
+      await tester.pump();
+
+      expect(fakePlatform.seeks, isNot(contains(Duration.zero)));
+      expect(find.text('20:00'), findsOneWidget);
+
+      // Intentional app seek back to 00:00 via seekPlayerTo still dispatches Duration.zero.
+      await seekPlayerTo(safePlayer, Duration.zero);
+      await tester.pump();
+      expect(fakePlatform.seeks.last, Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'short <20s resume target is not prematurely cleared by near-zero pre-seek emissions',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer()..suppressAutoEmitOnSeek = true;
+
+      await tester.pumpWidget(
+        buildPlayer(fakePlatform, initialPositionSeconds: 12),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      // Emit pre-seek 00:01 and 00:02 ticks before HLS seek lands at 00:12.
+      fakePlatform.emitPosition(const Duration(seconds: 1));
+      fakePlatform.emitPosition(const Duration(seconds: 2));
+      await tester.pump();
+
+      expect(find.text('00:12'), findsOneWidget);
+      expect(find.text('00:02'), findsNothing);
+      expect(fakePlatform.seeks, contains(const Duration(seconds: 12)));
+
+      // Once playback lands near 00:12, normal position updates resume.
+      fakePlatform.emitPosition(const Duration(seconds: 12));
+      fakePlatform.emitPosition(const Duration(seconds: 14));
+      await tester.pump();
+      expect(find.text('00:14'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Android system back pop saves watch history immediately before route reverse transition completes',
+    (tester) async {
+      final fakePlatform = _FakePlatformPlayer();
+      late BuildContext pushedContext;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            pluginRepositoryProvider.overrideWithValue(fakeRepo),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (homeContext) => Scaffold(
+                body: FilledButton(
+                  onPressed: () {
+                    Navigator.of(homeContext).push(
+                      PageRouteBuilder<void>(
+                        transitionDuration: const Duration(milliseconds: 220),
+                        reverseTransitionDuration:
+                            const Duration(milliseconds: 180),
+                        pageBuilder: (ctx, _, _) {
+                          pushedContext = ctx;
+                          return VideoPlayerScreen(
+                            title: 'Back Gesture Movie',
+                            pluginId: 'movie-plugin',
+                            itemId: 'item-back-race',
+                            episodeId: 'ep-3',
+                            episodeName: 'Tập 3',
+                            streams: const [
+                              StreamSource(
+                                url: 'https://cdn.example.com/1080p.m3u8',
+                                quality: '1080p',
+                              ),
+                            ],
+                            playerFactory: () =>
+                                mk.Player(platformPlayer: fakePlatform),
+                            videoControllerFactory: (_) => null,
+                          );
+                        },
+                      ),
+                    );
+                  },
+                  child: const Text('Open Player'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Player'));
+      await tester.pumpAndSettle();
+
+      fakePlatform.emitPosition(const Duration(seconds: 185));
+      await tester.pump();
+
+      // Trigger system back pop (maybePop) and inspect SQLite BEFORE the 180ms
+      // reverse route transition disposes VideoPlayerScreen.
+      await Navigator.of(pushedContext).maybePop();
+      await tester.pump(const Duration(milliseconds: 10));
+
+      final entries = await db.getHistory();
+      expect(entries, hasLength(1));
+      expect(entries.single.itemId, 'item-back-race');
+      expect(entries.single.lastEpisodeOrChapterId, 'ep-3');
+      expect(entries.single.positionSeconds, 185);
+
+      await tester.pumpAndSettle();
     },
   );
 }

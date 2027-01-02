@@ -247,6 +247,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen>
   String? _chapterError;
   Timer? _scrollSaveTimer;
   int _lastKnownScrollPixels = 0;
+  bool _hasSavedOnExit = false;
 
   Chapter? get _currentChapter {
     if (widget.chapters.isEmpty) return null;
@@ -408,7 +409,10 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen>
     _scrollSaveTimer?.cancel();
     _scrollController.removeListener(_onScroll);
     unawaited(DeviceControl.setKeepScreenOn(false));
-    unawaited(_saveHistory());
+    if (!_hasSavedOnExit) {
+      _hasSavedOnExit = true;
+      unawaited(_saveHistory());
+    }
     _scrollController.dispose();
     super.dispose();
   }
@@ -456,7 +460,15 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen>
         ? '${widget.itemTitle} • ${currentChapter.name}'
         : widget.itemTitle;
 
-    return Shortcuts(
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && !_hasSavedOnExit) {
+          _hasSavedOnExit = true;
+          _scrollSaveTimer?.cancel();
+          unawaited(_saveHistory(invalidateProvider: true));
+        }
+      },
+      child: Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.arrowLeft):
             _NovelPrevChapterIntent(),
@@ -602,6 +614,7 @@ class _NovelReaderScreenState extends ConsumerState<NovelReaderScreen>
                 : null,
           ),
         ),
+      ),
       ),
     );
   }

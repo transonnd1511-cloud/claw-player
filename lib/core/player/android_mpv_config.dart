@@ -2,9 +2,12 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 
 /// Applies native `libmpv` / FFmpeg tuning to improve stream startup,
-/// in-cache backward/forward seeking, and network resilience across native
-/// platforms (auto-reconnect, seekable demuxer cache, back-buffer retention,
-/// and framedrop-assisted exact seeking).
+/// HLS/MP4 resume accuracy, in-cache backward/forward seeking, and network
+/// resilience across native platforms.
+///
+/// Explicitly overrides `media_kit` 1.2.6 defaults (`hr-seek=yes` and
+/// `cache-on-disk=yes`) which cause HLS `.m3u8` resume stalls/resets and
+/// unwritable temp-dir disk cache attempts on Android phones.
 Future<void> configureAndroidMpvPlayer(
   mk.Player player, {
   int cacheSecs = 45,
@@ -22,13 +25,14 @@ Future<void> configureAndroidMpvPlayer(
     );
     await platform.setProperty('network-timeout', '15');
     await platform.setProperty('cache', 'yes');
+    await platform.setProperty('cache-on-disk', 'no');
     await platform.setProperty('cache-secs', '$cacheSecs');
-    await platform.setProperty('cache-pause-initial', 'yes');
-    await platform.setProperty('cache-pause-wait', '1');
+    await platform.setProperty('cache-pause-initial', 'no');
     await platform.setProperty('demuxer-seekable-cache', 'yes');
     await platform.setProperty('demuxer-max-bytes', demuxerMaxBytes);
     await platform.setProperty('demuxer-max-back-bytes', demuxerMaxBackBytes);
     await platform.setProperty('demuxer-readahead-secs', '$readaheadSecs');
+    await platform.setProperty('hr-seek', 'no');
     await platform.setProperty('hr-seek-framedrop', 'yes');
   } catch (_) {
     // Ignore property errors on unsupported or mocked player backends.

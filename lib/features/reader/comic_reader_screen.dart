@@ -166,6 +166,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen>
   String? _chapterError;
   Offset? _webtoonTapDownPosition;
   Timer? _historySaveDebounce;
+  bool _hasSavedOnExit = false;
 
   Chapter? get _currentChapter {
     if (widget.chapters.isEmpty) return null;
@@ -800,7 +801,10 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen>
     _webtoonTransformController.dispose();
     _pageController.dispose();
     unawaited(DeviceControl.setKeepScreenOn(false));
-    unawaited(_saveHistory());
+    if (!_hasSavedOnExit) {
+      _hasSavedOnExit = true;
+      unawaited(_saveHistory());
+    }
     super.dispose();
   }
 
@@ -812,7 +816,15 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen>
         ? '${widget.itemTitle} • ${currentChapter.name}'
         : widget.itemTitle;
 
-    return Shortcuts(
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && !_hasSavedOnExit) {
+          _hasSavedOnExit = true;
+          _historySaveDebounce?.cancel();
+          unawaited(_saveHistory(invalidateProvider: true));
+        }
+      },
+      child: Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.arrowRight): _ComicNextStepIntent(),
         SingleActivator(LogicalKeyboardKey.arrowLeft): _ComicPrevStepIntent(),
@@ -1122,6 +1134,7 @@ class _ComicReaderScreenState extends ConsumerState<ComicReaderScreen>
                 : null,
           ),
         ),
+      ),
       ),
     );
   }

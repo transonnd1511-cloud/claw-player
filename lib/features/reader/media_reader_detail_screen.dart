@@ -268,13 +268,32 @@ class _MediaReaderDetailScreenState
           .getChapter(widget.pluginId, chapter.id);
       if (!mounted) return;
 
-      final resumeOffset =
-          _historyEntry?.lastEpisodeOrChapterId == chapter.id
-              ? _historyEntry!.positionSeconds
-              : 0;
+      final db = ref.read(appDatabaseProvider);
+      HistoryEntry? latestHistory = _historyEntry;
+      try {
+        final entries = await db.getHistory();
+        for (final entry in entries) {
+          if (entry.pluginId == widget.pluginId &&
+              entry.itemId == widget.itemId) {
+            latestHistory = entry;
+            break;
+          }
+        }
+        _historyEntry = latestHistory;
+      } catch (_) {
+        // Fall back to cached _historyEntry if fresh query fails.
+      }
+      if (!mounted) return;
+
+      final isSameChapter = latestHistory != null &&
+          (latestHistory.lastEpisodeOrChapterId == chapter.id ||
+              (latestHistory.lastEpisodeOrChapterName != null &&
+                  latestHistory.lastEpisodeOrChapterName!.trim().toLowerCase() ==
+                      chapter.name.trim().toLowerCase()));
+      final resumeOffset = isSameChapter ? latestHistory.positionSeconds : 0;
       final posterUrl = detail.posterUrl ?? widget.posterUrl;
 
-      await ref.read(appDatabaseProvider).upsertHistory(
+      await db.upsertHistory(
             pluginId: widget.pluginId,
             itemId: widget.itemId,
             type: content.type,

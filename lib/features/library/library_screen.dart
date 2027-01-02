@@ -561,13 +561,21 @@ class _OfflineTab extends ConsumerWidget {
     WidgetRef ref,
     OfflineDownloadItem item,
   ) async {
-    final historyEntries =
-        ref.read(historyListProvider).valueOrNull ?? const <HistoryEntry>[];
+    List<HistoryEntry> historyEntries;
+    try {
+      historyEntries = await ref.read(appDatabaseProvider).getHistory();
+    } catch (_) {
+      historyEntries =
+          ref.read(historyListProvider).valueOrNull ?? const <HistoryEntry>[];
+    }
     var savedPosition = 0;
     for (final entry in historyEntries) {
       if (entry.pluginId == item.pluginId &&
           entry.itemId == item.itemId &&
-          entry.lastEpisodeOrChapterId == item.episodeId) {
+          (entry.lastEpisodeOrChapterId == item.episodeId ||
+              (entry.lastEpisodeOrChapterName != null &&
+                  entry.lastEpisodeOrChapterName!.trim().toLowerCase() ==
+                      item.episodeName.trim().toLowerCase()))) {
         savedPosition = entry.positionSeconds;
         break;
       }
@@ -623,6 +631,7 @@ class _OfflineTab extends ConsumerWidget {
       mediaType: item.mediaType,
       initialPositionSeconds: savedPosition,
     );
+    if (!context.mounted) return;
     final router = GoRouter.maybeOf(context);
     if (router != null) {
       await router.push('/player', extra: args);

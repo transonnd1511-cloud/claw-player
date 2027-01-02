@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:claw_media/app/providers.dart';
 import 'package:claw_media/core/platform/device_control.dart';
 import 'package:claw_media/core/player/android_mpv_config.dart';
+import 'package:claw_media/core/player/android_safe_player.dart';
 import 'package:claw_media/core/plugin_engine/plugin_repository.dart';
 import 'package:claw_media/core/storage/app_database.dart';
 import 'package:claw_media/features/player/embed_webview_player.dart';
@@ -196,7 +197,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     with WidgetsBindingObserver {
   static const Duration _seekStep = Duration(seconds: 10);
   static const Duration _osdAutoHideDelay = Duration(seconds: 5);
-  static const Duration _historySaveInterval = Duration(seconds: 10);
+  static const Duration _historySaveInterval = Duration(seconds: 5);
   static const Duration _hudDisplayDuration = Duration(milliseconds: 1200);
   static const int _autoNextSeconds = 5;
   static const List<double> _playbackSpeeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
@@ -230,6 +231,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   final Set<int> _triedStreamIndices = <int>{};
   final Map<String, StreamResult> _preloadedStreams = <String, StreamResult>{};
   final Set<String> _preloadingEpisodeIds = <String>{};
+  final Map<String, Duration> _sessionEpisodePositions = <String, Duration>{};
+  bool _hasSavedOnExit = false;
   DateTime? _lastMediaSessionSyncAt;
   late int _currentStreamIndex;
   late int _currentChannelIndex;
@@ -408,6 +411,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       _position = initial;
       _lastValidPosition = initial;
       _pendingSeekTarget = initial;
+      if (_currentEpisodeId != null) {
+        _sessionEpisodePositions[_currentEpisodeId!] = initial;
+      }
     }
 
     if (_isMobilePlatform && !_isAudioOnly) {
@@ -424,9 +430,24 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     _scheduleOsdHide();
   }
 
+  void _handleInterceptedSurfaceZeroSeek() {
+    if (!mounted) return;
+    final player = _player;
+    if (player == null) return;
+    if (_pendingSeekTarget != null) {
+      _tryApplyPendingSeek(player, force: true);
+    }
+  }
+
   void _initPlayer() {
     try {
-      final player = widget.playerFactory?.call() ?? mk.Player();
+      final player = widget.playerFactory?.call() ??
+          AndroidSafePlayer(
+            onInterceptedZeroSeek: _handleInterceptedSurfaceZeroSeek,
+          );
+      if (player is AndroidSafePlayer) {
+        player.onInterceptedZeroSeek ??= _handleInterceptedSurfaceZeroSeek;
+      }
       final controller = widget.videoControllerFactory != null
           ? widget.videoControllerFactory!(player)
           : mkv.VideoController(
@@ -454,6 +475,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
             _tryApplyPendingSeek(player);
           } else {
             _osdTimer?.cancel();
+            if (!_isOpeningMedia &&
+                !_isResolvingInitialStream &&
+                !_isSwitchingEpisode &&
+                !_isIptv &&
+                _effectiveResumePosition > Duration.zero) {
+              unawaited(_saveHistory(invalidateProvider: true));
+            }
           }
           _syncMediaSession(force: true);
         }),
@@ -463,15 +491,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           if (!mounted || _isScrubbing) return;
           final pending = _pendingSeekTarget;
           if (pending != null) {
-            if (position >= pending - const Duration(seconds: 15)) {
+            final minLanded = _minLandedPositionForTarget(pending);
+            if (position > Duration.zero && position >= minLanded) {
               _clearPendingSeek();
             } else if (_duration > Duration.zero &&
-                pending >= _duration &&
+                pending > _duration + const Duration(seconds: 15) &&
                 position > const Duration(seconds: 5)) {
               // Stale saved resume exceeded actual media length; release lock.
               _clearPendingSeek();
             } else {
               // Ignore pre-seek 0:00:xx emissions while waiting for resume seek to land.
+              if (!_isBuffering && !_isOpeningMedia && _duration > Duration.zero) {
+                _tryApplyPendingSeek(player);
+              }
               return;
             }
           }
@@ -505,6 +537,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           if (position > Duration.zero) {
             _hasCompletedCurrentEpisode = false;
             _lastValidPosition = position;
+            if (_currentEpisodeId != null) {
+              _sessionEpisodePositions[_currentEpisodeId!] = position;
+            }
             if (position > const Duration(seconds: 5)) {
               _hasRetriedCurrentStream = false;
             }
@@ -535,7 +570,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         player.stream.buffering.listen((buffering) {
           if (!mounted) return;
           setState(() => _isBuffering = buffering);
-          if (!buffering && _isPlaying) {
+          if (!buffering) {
             _tryApplyPendingSeek(player);
           }
           if (buffering && !_isOpeningMedia && !_isIptv && _streams.length > 1) {
@@ -706,7 +741,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       var current = target;
       while (true) {
         _queuedSeekTarget = null;
-        await player.seek(current);
+        await seekPlayerTo(player, current);
         final next = _queuedSeekTarget;
         if (next == null || !mounted) break;
         current = next;
@@ -715,6 +750,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         _activeSeekTarget = current;
         _activeSeekExpiresAt = nextNow.add(const Duration(milliseconds: 1800));
       }
+      if (mounted &&
+          !_isIptv &&
+          !_isScrubbing &&
+          _pendingSeekTarget == null &&
+          current > Duration.zero) {
+        unawaited(_saveHistory());
+      }
     } catch (_) {
       // Ignore transient seek command failures; fatal stream errors emit via stream.error.
     } finally {
@@ -722,21 +764,51 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
   }
 
+  Duration _minLandedPositionForTarget(Duration target) {
+    if (target <= const Duration(seconds: 2)) {
+      return const Duration(milliseconds: 500);
+    }
+    final toleranceSeconds = (target.inSeconds ~/ 3).clamp(2, 8);
+    final candidate = target - Duration(seconds: toleranceSeconds);
+    return candidate > const Duration(seconds: 1)
+        ? candidate
+        : const Duration(seconds: 1);
+  }
+
+  Duration _clampPendingTargetToDuration(Duration target) {
+    if (_duration <= const Duration(seconds: 30)) {
+      return target;
+    }
+    if (target >= _duration - const Duration(seconds: 3) &&
+        target <= _duration + const Duration(seconds: 15)) {
+      final safe = _duration - const Duration(seconds: 5);
+      return safe > Duration.zero ? safe : target;
+    }
+    return target;
+  }
+
   void _tryApplyPendingSeek(mk.Player player, {bool force = false}) {
-    final target = _pendingSeekTarget;
-    if (target == null || target <= Duration.zero) return;
-    if (_duration <= Duration.zero || target >= _duration) return;
-    if (player.state.position >= target - const Duration(seconds: 15)) {
+    final rawTarget = _pendingSeekTarget;
+    if (rawTarget == null || rawTarget <= Duration.zero) return;
+    if (_duration <= Duration.zero) return;
+    final target = _clampPendingTargetToDuration(rawTarget);
+    if (target >= _duration) return;
+    if (target != rawTarget) {
+      _pendingSeekTarget = target;
+    }
+    final minLanded = _minLandedPositionForTarget(target);
+    if (player.state.position > Duration.zero &&
+        player.state.position >= minLanded) {
       // Native `Media(start: ...)` already landed near target; skip redundant seek.
       _clearPendingSeek();
       return;
     }
-    if (_pendingSeekAttempts >= 2) return;
+    if (_pendingSeekAttempts >= 6) return;
     final lastAt = _lastPendingSeekAt;
     if (!force &&
         lastAt != null &&
         DateTime.now().difference(lastAt) <
-            const Duration(milliseconds: 1500)) {
+            const Duration(milliseconds: 900)) {
       return;
     }
     _pendingSeekAttempts++;
@@ -746,9 +818,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     unawaited(_dispatchPlayerSeek(target));
 
     _pendingSeekRetryTimer?.cancel();
-    if (_pendingSeekAttempts < 2) {
+    if (_pendingSeekAttempts < 6) {
       _pendingSeekRetryTimer = Timer(
-        const Duration(milliseconds: 2200),
+        const Duration(milliseconds: 1200),
         () {
           if (!mounted || _pendingSeekTarget == null || _isBuffering) return;
           _tryApplyPendingSeek(player, force: true);
@@ -853,6 +925,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     } finally {
       if (mounted) {
         setState(() => _isOpeningMedia = false);
+        if (_pendingSeekTarget != null) {
+          _tryApplyPendingSeek(player);
+        }
       }
     }
   }
@@ -1108,7 +1183,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
 
     _cancelAutoNext();
     _revealOsd();
+    if (_currentEpisodeId != null) {
+      _sessionEpisodePositions[_currentEpisodeId!] = _hasCompletedCurrentEpisode
+          ? Duration.zero
+          : _effectiveResumePosition;
+    }
     final nextEpisode = _episodes[targetIndex];
+    final savedSessionPos =
+        _sessionEpisodePositions[nextEpisode.id] ?? Duration.zero;
     final preloaded = _preloadedStreams.remove(nextEpisode.id);
     setState(() => _isSwitchingEpisode = true);
     try {
@@ -1128,16 +1210,22 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           ..clear()
           ..add(0);
         _selectedSubtitleIndex = -1;
-        _position = Duration.zero;
-        _lastValidPosition = Duration.zero;
+        _position = savedSessionPos;
+        _lastValidPosition = savedSessionPos;
         _duration = Duration.zero;
         _hasCompletedCurrentEpisode = false;
         _clearActiveSeekLock();
         _clearPendingSeek();
+        if (savedSessionPos > Duration.zero) {
+          _pendingSeekTarget = savedSessionPos;
+        }
         _hasRetriedCurrentStream = false;
         _isSwitchingEpisode = false;
       });
-      await _openCurrentMedia(stopBeforeOpen: true);
+      await _openCurrentMedia(
+        resumeAt: savedSessionPos > Duration.zero ? savedSessionPos : null,
+        stopBeforeOpen: true,
+      );
       await _saveHistory(invalidateProvider: true);
       _syncMediaSession(force: true);
     } catch (error) {
@@ -2203,6 +2291,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   }
 
   Future<void> _handleBack() async {
+    _historyTimer?.cancel();
+    _hasSavedOnExit = true;
+    unawaited(_player?.pause() ?? Future.value());
     await _saveHistory(invalidateProvider: true);
     if (!mounted) return;
     final router = GoRouter.maybeOf(context);
@@ -2250,7 +2341,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     if (_isFullscreen || _isMobilePlatform) {
       _applySystemUiMode(SystemUiMode.edgeToEdge);
     }
-    unawaited(_saveHistory());
+    if (!_hasSavedOnExit) {
+      _hasSavedOnExit = true;
+      unawaited(_saveHistory());
+    }
     _player?.dispose();
     _playerFocusNode.dispose();
     _playPauseFocusNode.dispose();
@@ -2263,7 +2357,23 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         ? widget.channels.length > 1
         : _episodes.length > 1 && _activePluginId != null;
 
-    return Shortcuts(
+    return PopScope(
+      canPop: !_isLocked,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          if (!_hasSavedOnExit) {
+            _hasSavedOnExit = true;
+            _historyTimer?.cancel();
+            unawaited(_player?.pause() ?? Future.value());
+            unawaited(_saveHistory(invalidateProvider: true));
+          }
+          return;
+        }
+        if (_isLocked) {
+          _showHud('Màn hình đang khóa');
+        }
+      },
+      child: Shortcuts(
       shortcuts: <ShortcutActivator, Intent>{
         const SingleActivator(LogicalKeyboardKey.select):
             const _ToggleOsdIntent(),
@@ -2523,6 +2633,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
             ),
           ),
         ),
+      ),
       ),
     );
   }

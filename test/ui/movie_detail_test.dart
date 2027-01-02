@@ -797,5 +797,78 @@ void main() {
         expect(requestedEpisodeId, 'srv2-ep2');
       },
     );
+
+    testWidgets(
+      'MovieDetailScreen queries fresh SQLite history on play and matches leading-zero episode names',
+      (tester) async {
+        await db.upsertHistory(
+          pluginId: 'movie-plugin',
+          itemId: 'fresh-resume-movie',
+          type: 'movie',
+          title: 'Fresh Resume Movie',
+          lastEpisodeOrChapterId: 'other-srv-ep02',
+          lastEpisodeOrChapterName: 'Tập 02',
+          positionSeconds: 15,
+        );
+
+        fakeRepo.onGetDetail = (_, _) async => const MediaDetail(
+              id: 'fresh-resume-movie',
+              title: 'Fresh Resume Movie',
+              servers: [
+                EpisodeServer(
+                  name: 'VIP',
+                  episodes: [
+                    Episode(id: 'vip-ep1', name: 'Tập 1'),
+                    Episode(id: 'vip-ep2', name: 'Tập 2'),
+                  ],
+                ),
+              ],
+            );
+        fakeRepo.onGetStream = (_, _) async => const StreamResult(
+              streams: [StreamSource(url: 'https://example.com/ep2.m3u8')],
+            );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              pluginRepositoryProvider.overrideWithValue(fakeRepo),
+            ],
+            child: const MaterialApp(
+              home: MovieDetailScreen(
+                pluginId: 'movie-plugin',
+                itemId: 'fresh-resume-movie',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Leading-zero saved name ("Tập 02") matches "Tập 2".
+        expect(find.text('Tiếp tục • Tập 2'), findsOneWidget);
+
+        // Simulate VideoPlayerScreen writing a newer resume position (340s) to SQLite
+        // after MovieDetailScreen already cached 15s in memory.
+        await db.upsertHistory(
+          pluginId: 'movie-plugin',
+          itemId: 'fresh-resume-movie',
+          type: 'movie',
+          title: 'Fresh Resume Movie',
+          lastEpisodeOrChapterId: 'vip-ep2',
+          lastEpisodeOrChapterName: 'Tập 2',
+          positionSeconds: 340,
+        );
+
+        await tester.tap(find.text('Tiếp tục • Tập 2'));
+        await tester.pumpAndSettle();
+
+        final updatedHistory = await db.getHistory();
+        expect(updatedHistory.single.positionSeconds, 340);
+        final playerWidget = tester.widget<VideoPlayerScreen>(
+          find.byType(VideoPlayerScreen),
+        );
+        expect(playerWidget.initialPositionSeconds, 340);
+      },
+    );
   });
 }
