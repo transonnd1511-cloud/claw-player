@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "appUpdate": {
-    "latestVersion": "1.0.27",
+    "latestVersion": "1.0.28",
     "minSupportedVersion": "1.0.0",
-    "changelog": "Cải thiện nạp luồng, tua mượt và xem tiếp trên trình phát; thêm nút tua +10s ở Short; sửa lỗi nhảy loạn trang Webtoon trên trình đọc truyện tranh.",
+    "changelog": "Khắc phục triệt để lỗi Xem tiếp trên điện thoại Android tự nhảy về 00:00 khi dựng surface hoặc xoay màn hình; đồng bộ tức thì lịch sử khi vuốt Back/tạm dừng/tua và sửa ngưỡng resume mốc ngắn <20s.",
     "downloads": {
-      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.27/claw-media-v1.0.27.apk",
-      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.27/claw-media-v1.0.27.apk",
-      "android_arm64-v8a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.27/claw-media-v1.0.27-arm64-v8a.apk",
-      "android_armeabi-v7a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.27/claw-media-v1.0.27-armeabi-v7a.apk",
-      "androidTv_arm64-v8a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.27/claw-media-v1.0.27-arm64-v8a.apk",
-      "androidTv_armeabi-v7a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.27/claw-media-v1.0.27-armeabi-v7a.apk"
+      "android": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.28/claw-media-v1.0.28.apk",
+      "androidTv": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.28/claw-media-v1.0.28.apk",
+      "android_arm64-v8a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.28/claw-media-v1.0.28-arm64-v8a.apk",
+      "android_armeabi-v7a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.28/claw-media-v1.0.28-armeabi-v7a.apk",
+      "androidTv_arm64-v8a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.28/claw-media-v1.0.28-arm64-v8a.apk",
+      "androidTv_armeabi-v7a": "https://github.com/transonnd1511-cloud/claw-player/releases/download/v1.0.28/claw-media-v1.0.28-armeabi-v7a.apk"
     }
   }
 }
